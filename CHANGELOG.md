@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.3.0 – 2026-12-08 (W3)
+
+- QA gate (`scripts/qa-gate.mjs`, reusable `qa-gate.yml`, job *Traceability*): every test a PR adds names a requirement ID in its title or describe, the ID is defined in `requirements.sources`, a qa-trace in `trace.dir` mentions it, and a trace the PR touches has its sections. Existing tests are not judged; `--debt` reports how many carry an ID
+- Test titles are read from the syntax tree (`lib/test-titles.mjs`): `test`, `it`, `describe`, `test.describe`, modifiers and `*.each`, without running anything
+- Burn-in (`scripts/burn-in.mjs`): the Playwright specs a PR touches (changed, or importing a changed page object, fixture or mock) run 5× with no retries; above `--max` only the changed specs; no npm install needed
+- Templates: `qa-trace.md` (the sections the gate checks), `pull_request_template.md`
+- `AGENTS.md` states both gates
+- Self-check: 9 QA-gate cases and 5 burn-in cases in a throwaway repository; breaking the trace check or the import graph makes it fail
+- `@typescript-eslint/typescript-estree` 8.74.0 and `typescript` 6.0.3 as direct dependencies (they were only transitive)
+
 ## v1.2.0 – 2026-12-08 (W2)
 
 - Guardrails for Playwright tests: `guardrails/eslint.config.mjs` with 23 rules from eslint-plugin-playwright and eslint-comments, each with the reason it exists (`guardrails/rules.mjs`); a finding prints the reason
