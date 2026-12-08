@@ -26,7 +26,7 @@ flowchart LR
 | 1 · Rules & context | The AI reads versioned rules with **real Do/Don't examples from the repo**, the catalogue of fixtures and API helpers, and the live app (Playwright MCP / accessibility tree), so it does not invent locators | The rules, maintained by QA |
 | 2 · Test design | Scenarios from the requirements. **Every scenario first goes through the layer filter**: E2E only for journeys where UI and backend must meet; boundaries and combinations go to unit and API tests | A human approves the list |
 | 3 · Generation | Tests prepare state through API and fixtures and use the UI only for the feature under test | The AI drafts |
-| 4 · Automatic gates | Lint rules (no `waitForTimeout`, no `.nth()`, no test without `expect`), secret scanning, burn-in of changed specs, a qa-trace for every feature, mutation testing on the logic layer | CI, before any human looks |
+| 4 · Automatic gates | [23 lint rules](guardrails/rules.mjs) (no `waitForTimeout`, no missing `await`, no test without `expect`, no disable without a reason), secret scanning of the whole history, burn-in of changed specs, a qa-trace for every feature, mutation testing on the logic layer | CI, before any human looks |
 | 5 · Human review | Only what a machine cannot judge: does the test check the business requirement (the oracle), and is the coverage meaningful | A human |
 | 6 · Metrics & learning | Lead time from requirement to a stable merged test, flake rate, escaped bugs. A golden set of known bugs measures the workflow itself whenever the model or the rules change | QA |
 
@@ -41,7 +41,7 @@ flowchart LR
 
 ## Adopting it
 
-1. Add `qa-workflow.config.json` to the project ([schema](schema/qa-workflow.config.schema.json), [example from Qavant Pay](examples/qavant-pay.config.json)).
+1. Add `qa-workflow.config.json` to the project ([schema](schema/qa-workflow.config.schema.json), [example from Qavant Pay](examples/qavant-pay.config.json)). Mark each layer's `runner`; the guardrails lint every `"runner": "playwright"` layer.
 2. Start the lessons file from [templates/lessons.md](templates/lessons.md) (default `.ai/lessons.md`). It is the only hand-written part of the rules.
 3. Generate the rules the AI reads: `node <qavant-qa-workflow>/scripts/render-agents.mjs qa-workflow.config.json` → `AGENTS.md` ([what it looks like for Qavant Pay](examples/qavant-pay.AGENTS.md)).
 4. Give the AI the live app through Playwright MCP ([example config](examples/mcp.json)) and the [prompts](prompts/).
@@ -54,9 +54,14 @@ on:
 jobs:
   ai-rules:
     uses: peterolah-qa/qavant-qa-workflow/.github/workflows/ai-rules.yml@v1
+  guardrails:
+    name: Guardrails
+    uses: peterolah-qa/qavant-qa-workflow/.github/workflows/guardrails.yml@v1
 ```
 
 `ai-rules` validates the config and the lessons, fails when `AGENTS.md` is stale or edited by hand, and fails a PR labelled `ai-lesson` that does not add the lesson its review taught. (`config-check.yml` runs the config part alone.)
+
+`guardrails` runs two jobs. **Test lint** checks the Playwright tests against [23 rules](guardrails/rules.mjs), each with the reason it exists, so the finding explains itself; the project needs no ESLint setup. A rule may be switched off on one line only, with a reason (`// eslint-disable-next-line <rule> -- <why>`), which the reviewer judges. It also fails when it lints nothing. **Secret scan** runs gitleaks over every commit, so a token that was committed and deleted again is still found; the project's `.gitleaks.toml` and `.gitleaksignore` are honoured.
 
 ### The feedback loop
 
@@ -70,7 +75,7 @@ A reviewer corrects a mistake the AI could repeat → labels the PR `ai-lesson` 
 | --- | --- | --- |
 | W0 | Repo skeleton, config schema + validator, reusable config check, versioning | ✅ v1.0.0 |
 | W1 | AGENTS.md with Do/Don't pairs and fixtures catalogue, versioned prompts, `ai-lesson` loop | ✅ v1.1.0 |
-| W2 | Guardrails: eslint-plugin-playwright with custom rules, secret scanning | planned ([#3](https://github.com/peterolah-qa/qavant-qa-workflow/issues/3)) |
+| W2 | Guardrails: 23 test lint rules with reasons, secret scan of the whole history | ✅ v1.2.0 |
 | W3 | QA gate: PR template, qa-trace per feature, burn-in of changed specs | planned ([#4](https://github.com/peterolah-qa/qavant-qa-workflow/issues/4)) |
 | W4 | Mutation testing on the logic layer, fault injection for E2E | planned ([#5](https://github.com/peterolah-qa/qavant-qa-workflow/issues/5)) |
 | W5 | Golden set from 7 real bugs, results per model | planned ([#6](https://github.com/peterolah-qa/qavant-qa-workflow/issues/6)) |
@@ -88,10 +93,11 @@ npm ci
 npm test   # every check has a control that must be rejected
 node scripts/validate-config.mjs path/to/qa-workflow.config.json --root path/to/project
 node scripts/lessons.mjs path/to/.ai/lessons.md
+node scripts/lint-tests.mjs qa-workflow.config.json --root path/to/project
 npm run render:example   # after changing the template or the example lessons
 ```
 
-Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`. A tool that accepted everything would fail it.
+Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`, one test per guardrail rule that must be rejected **with that rule named**, a Playwright layer with no files, and a token that was committed and removed again. A tool that accepted everything would fail it. The secret-scan controls need [gitleaks](https://github.com/gitleaks/gitleaks) locally; CI requires them.
 
 ---
 

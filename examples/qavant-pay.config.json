@@ -14,6 +14,7 @@
   },
   "layers": {
     "unit": {
+      "runner": "vitest",
       "paths": [
         "tests/unit"
       ],
@@ -21,6 +22,7 @@
       "notes": "Domain rules and boundary values (0.01 €, 0.001, Europe/Bratislava day)."
     },
     "integration": {
+      "runner": "vitest",
       "paths": [
         "tests/integration"
       ],
@@ -28,6 +30,7 @@
       "notes": "Real Postgres: race tests, SQL round-trip budgets, reconnect behaviour."
     },
     "api": {
+      "runner": "playwright",
       "paths": [
         "tests/api"
       ],
@@ -35,6 +38,7 @@
       "notes": "Runs against a deployment (preview or production); skips on localhost."
     },
     "e2e": {
+      "runner": "playwright",
       "paths": [
         "tests/e2e"
       ],

@@ -232,6 +232,17 @@
         },
         "notes": {
           "type": "string"
+        },
+        "runner": {
+          "type": "string",
+          "enum": [
+            "playwright",
+            "vitest",
+            "jest",
+            "pytest",
+            "other"
+          ],
+          "description": "The test runner of this layer. The guardrails (scripts/lint-tests.mjs) lint every layer whose runner is \"playwright\"."
         }
       }
     }

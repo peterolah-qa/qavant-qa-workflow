@@ -7,6 +7,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseLessons } from './lessons.mjs'
+import { WHY } from '../guardrails/rules.mjs'
 
 const args = process.argv.slice(2)
 const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
@@ -58,6 +59,7 @@ const values = {
   traceDir: config.trace.dir,
   logicPaths: (config.logicPaths ?? []).map((p) => `\`${p}\``).join(', ') || 'none listed',
   lessons: lessonsBlock,
+  guardrails: Object.entries(WHY).map(([rule, why]) => `- \`${rule}\`: ${why}`).join('\n'),
 }
 const rendered = template.replace(/\{\{(\w+)\}\}/g, (_, key) => {
   if (!(key in values)) throw new Error(`template uses {{${key}}}, which the renderer does not know`)

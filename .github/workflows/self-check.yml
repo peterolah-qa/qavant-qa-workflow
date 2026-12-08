@@ -1,4 +1,5 @@
-# The workflow repo tests itself: the example config passes, every broken config is rejected.
+# The workflow repo tests itself: every check has a control that must be rejected
+# (broken configs and lessons, a stale AGENTS.md, a test for each guardrail rule, a leaked token in history).
 name: Self-check
 on:
   pull_request:
@@ -9,9 +10,11 @@ permissions:
 jobs:
   self-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -19,4 +22,16 @@ jobs:
       - run: npm ci
       - name: No known vulnerabilities in the tools
         run: npm audit --audit-level=moderate
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Install gitleaks (same version as guardrails.yml)
+        run: |
+          VERSION=$(grep -oP 'GITLEAKS_VERSION: \K\S+' .github/workflows/guardrails.yml)
+          go install "github.com/zricethezav/gitleaks/v8@${VERSION}" && echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: npm test
+        env:
+          REQUIRE_GITLEAKS: '1' # the secret-scan controls must run here, never be skipped
+      - name: No secrets in this repository's own history
+        run: gitleaks git . --redact --no-banner --exit-code 1
