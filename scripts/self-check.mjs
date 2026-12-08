@@ -209,6 +209,58 @@ picks('more touched specs than --max → only the ones that changed themselves',
   ['more than --max 1', 'tests/e2e/other.spec.ts  (changed)'], ['pin.spec.ts  (imports'])
 expect('burn-in with --repeat 1 (that is not a burn-in)', node('scripts/burn-in.mjs', 'qa-workflow.config.json', '--root', gate, '--base', 'main', '--repeat', '1', '--dry-run'), false)
 
+console.log('— fault injection (the decisions; the real runs are proven in the project)')
+const { inject, outcomes, verdict } = await import('../lib/faults.mjs')
+const check = (label, ok) => {
+  console.log(`${ok ? '✔' : '✘'} ${label}`)
+  if (!ok) failed++
+}
+check('a find that occurs once is injected', inject('a b c', 'b', 'x').ok === true && inject('a b c', 'b', 'x').text === 'a x c')
+check('rejected: a find that is not in the file (L-005)', inject('a b c', 'z', 'x').ok === false)
+check('rejected: a find that occurs twice (which one?)', inject('b b', 'b', 'x').ok === false)
+check('rejected: a replace equal to the find (nothing changes)', inject('a b', 'b', 'b').ok === false)
+check('a replace with $& is inserted literally, not as a regex group', inject('a b', 'b', '$&$&').text === 'a $&$&')
+const pw = (status) => ({ suites: [{ title: 'tests/e2e/x.spec.ts', specs: [], suites: [{ title: 'Home', specs: [{ title: 'S10 · hides (DASH-02)', tests: [{ projectName: 'mobile', results: [{ status }] }] }, { title: 'other', tests: [{ projectName: 'mobile', results: [{ status: 'failed' }] }] }] }] }] })
+check('Playwright report: only the named test counts, with its describe in the title', JSON.stringify(outcomes('playwright', pw('passed'), 'S10 · hides')) === JSON.stringify([{ title: '[mobile] Home › S10 · hides (DASH-02)', failed: false }]))
+const vt = { testResults: [{ assertionResults: [{ fullName: 'limits › boundary (BR-05)', status: 'failed' }, { fullName: 'other', status: 'failed' }] }] }
+check('Vitest report: only the named test counts', JSON.stringify(outcomes('vitest', vt, 'boundary')) === JSON.stringify([{ title: 'limits › boundary (BR-05)', failed: true }]))
+const ok = [{ title: 't', failed: false }], red = [{ title: 't', failed: true }]
+check('verdict KILLED: green without the fault, red with it', verdict(ok, red).verdict === 'KILLED')
+check('verdict SURVIVED: green with the fault in', verdict(ok, ok).verdict === 'SURVIVED')
+check('verdict INVALID: the named test did not run with the fault in (L-006)', verdict(ok, []).verdict === 'INVALID')
+check('verdict BASELINE: red even without the fault', verdict(red, red).verdict === 'BASELINE')
+check('verdict BASELINE: the title matches no test', verdict([], red).verdict === 'BASELINE')
+
+console.log('— QA gate: faults files')
+g('checkout', '-q', 'main')
+await put('src/app.ts', 'export const shown = true\n')
+g('add', '.'), g('commit', '-qm', 'app')
+const FAULTS = (verdict) => JSON.stringify({ feature: 'Login', faults: [{ id: 'E1', what: 'never shown', file: 'src/app.ts', find: 'shown = true', replace: 'shown = false', test: { file: 'tests/e2e/login.spec.ts', title: 'opens' } }], ...(verdict ? { results: { E1: { verdict, commit: 'abc1234', date: '2026-12-08' } } } : {}) })
+expect('a faults file whose every fault was KILLED', await pr('faults-ok', { 'docs/qa-trace/login.faults.json': FAULTS('KILLED') }), true)
+expect('a faults file with a SURVIVED fault', named(await pr('faults-survived', { 'docs/qa-trace/login.faults.json': FAULTS('SURVIVED') }), 'SURVIVED'), false)
+expect('a faults file that was never run (no results)', named(await pr('faults-unrun', { 'docs/qa-trace/login.faults.json': FAULTS(null) }), 'no result'), false)
+expect('a faults file that breaks the schema', named(await pr('faults-schema', { 'docs/qa-trace/login.faults.json': JSON.stringify({ feature: 'x', faults: [{ id: 'E1' }] }) }), 'must have required property'), false)
+g('checkout', '-q', '-B', 'faults-base', 'main'), await put('docs/qa-trace/login.faults.json', FAULTS('KILLED')), g('add', '.'), g('commit', '-qm', 'faults')
+g('branch', '-f', 'main', 'faults-base')
+expect('a PR that changes the code under a recorded fault (the fault no longer fits)',
+  named(await pr('code-changed', { 'src/app.ts': 'export const shown = Boolean(1)\n' }), 'no longer fits the code'), false)
+
+console.log('— mutation (which files; the Stryker run is proven in the project)')
+g('checkout', '-q', 'main')
+await put('qa-workflow.config.json', JSON.stringify({ ...JSON.parse(await readFile(path.join(gate, 'qa-workflow.config.json'), 'utf8')), logicPaths: ['src'] }))
+g('add', '.'), g('commit', '-qm', 'logic paths')
+const mutate = async (name, files) => {
+  g('checkout', '-q', '-B', name, 'main')
+  for (const [file, text] of Object.entries(files)) await put(file, text)
+  g('add', '.'), g('commit', '-qm', name)
+  return node('scripts/mutation.mjs', 'qa-workflow.config.json', '--root', gate, '--base', 'main', '--dry-run')
+}
+picks('a changed logic file is mutated; a test file next to it is not',
+  await mutate('m-pick', { 'src/app.ts': 'export const shown = !false\n', 'src/app.test.ts': "it('x', () => {})\n" }), ['src/app.ts', '1 logic file(s)'], ['app.test.ts'])
+picks('a change outside the logic paths → nothing to mutate', await mutate('m-none', { 'tests/e2e/z.spec.ts': "test('z (AUTH-01)', async () => {})\n" }), ['nothing to mutate'], [])
+expect('a Stryker disable with a reason', await mutate('m-reason', { 'src/app.ts': '// Stryker disable next-line BooleanLiteral: the flag is read by a test through the UI\nexport const shown = true\n' }), true)
+expect('a Stryker disable without a reason', named(await mutate('m-noreason', { 'src/app.ts': '// Stryker disable next-line BooleanLiteral\nexport const shown = true\n' }), 'without a reason'), false)
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`)
   process.exit(1)

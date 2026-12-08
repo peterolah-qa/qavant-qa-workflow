@@ -7,10 +7,14 @@
 //   1. its title (or a describe around it) carries a requirement ID matching requirements.idPattern
 //   2. that ID is defined in one of requirements.sources
 //   3. a qa-trace in trace.dir mentions that ID
-// and every qa-trace added or changed in the PR has the required sections.
+// and every qa-trace added or changed in the PR has the required sections,
+// and every faults file (<trace dir>/*.faults.json) added or changed in the PR is valid and records that
+// each of its faults was KILLED by the named test (W4: scripts/faults.mjs --write).
 // Existing tests are not judged: the gate stops new debt, and reports how much old debt there is.
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import Ajv from 'ajv/dist/2020.js'
 import { changedFiles, fileAt, git, mergeBase, TEST_FILE, under } from '../lib/git.mjs'
 import { testTitles } from '../lib/test-titles.mjs'
 
@@ -83,6 +87,49 @@ for (const f of changed) {
   const text = fileAt(root, head, f.path)
   const missing = TRACE_SECTIONS.filter(([, re]) => !re.test(text)).map(([, , what]) => what)
   if (missing.length) findings.push(`${f.path}: qa-trace is missing ${missing.join(', ')}`)
+}
+
+// — faults files touched by this PR: every fault was seen killing its test
+const here = path.dirname(fileURLToPath(import.meta.url))
+const validateFaults = new Ajv({ allErrors: true, strict: false }).compile(JSON.parse(await readFile(path.join(here, '../schema/faults.schema.json'), 'utf8')))
+for (const f of changed) {
+  if (f.status === 'D' || !f.path.endsWith('.faults.json') || !under(f.path, [traceDir])) continue
+  let spec
+  try {
+    spec = JSON.parse(fileAt(root, head, f.path))
+  } catch (e) {
+    findings.push(`${f.path}: not valid JSON (${e.message})`)
+    continue
+  }
+  if (!validateFaults(spec)) {
+    findings.push(`${f.path}: ${validateFaults.errors.map((e) => `${e.instancePath || '/'} ${e.message}`).join('; ')}`)
+    continue
+  }
+  const ids = spec.faults.map((x) => x.id)
+  const dup = ids.filter((id, i) => ids.indexOf(id) !== i)
+  if (dup.length) findings.push(`${f.path}: duplicate fault ids ${[...new Set(dup)].join(', ')}`)
+  for (const x of spec.faults) {
+    const r = spec.results?.[x.id]
+    if (!r) findings.push(`${f.path}: ${x.id} has no result. Run faults.mjs … --write and commit the file.`)
+    else if (r.verdict !== 'KILLED') findings.push(`${f.path}: ${x.id} is ${r.verdict} (${r.commit}): the named test does not see this fault`)
+  }
+}
+
+// — every faults file in the repository still fits the code: a fault whose code changed can no longer be
+//   injected, so its recorded KILLED says nothing about today. Re-run faults.mjs and update the fault.
+const faultFiles = git(root, 'ls-tree', '-r', '--name-only', head, '--', traceDir).out.split('\n').filter((p) => p.endsWith('.faults.json'))
+for (const file of faultFiles) {
+  let spec
+  try {
+    spec = JSON.parse(fileAt(root, head, file))
+  } catch {
+    continue // reported above when touched
+  }
+  for (const x of spec.faults ?? []) {
+    const code = fileAt(root, head, x.file)
+    const n = code == null ? 0 : code.split(x.find).length - 1
+    if (n !== 1) findings.push(`${file}: ${x.id} no longer fits the code (${x.file}: "find" occurs ${n}×, must be once). Update the fault and re-run faults.mjs --write.`)
+  }
 }
 
 // — report
