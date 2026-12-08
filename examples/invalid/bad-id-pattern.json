@@ -1,0 +1,3 @@
+{ "schemaVersion": 1, "project": { "name": "X", "repository": "a/b" }, "stack": { "language": "typescript", "e2e": "playwright" },
+  "layers": { "e2e": { "paths": ["tests"], "command": "npx playwright test" } }, "requirements": { "idPattern": "^(AUTH-\\d+$" },
+  "trace": { "dir": "docs/qa-trace" } }
