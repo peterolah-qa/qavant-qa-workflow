@@ -1,0 +1,67 @@
+# Reusable: guardrails that run before any human looks at a test (W2).
+#   - Test lint: every layer with "runner": "playwright" in the config, against 23 rules that block
+#     tests which cannot fail (missing await, no assertion), hidden tests (only, skip) and flakiness (sleeps).
+#   - Secret scan: gitleaks over the WHOLE history, so a secret that was committed and removed again is found.
+#
+#   jobs:
+#     guardrails:
+#       name: Guardrails
+#       uses: peterolah-qa/qavant-qa-workflow/.github/workflows/guardrails.yml@v1
+name: QA workflow · Guardrails
+on:
+  workflow_call:
+    inputs:
+      config-path:
+        description: Path of the config in the calling repository
+        type: string
+        default: qa-workflow.config.json
+      workflow-ref:
+        description: Version of qavant-qa-workflow to use (keep it equal to the @ref in `uses:`)
+        type: string
+        default: v1
+permissions:
+  contents: read
+env:
+  GITLEAKS_VERSION: v8.30.1 # fixes CVE-2026-63728; built from source, verified by the Go checksum database
+jobs:
+  test-lint:
+    name: Test lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CONFIG_PATH: ${{ inputs.config-path }} # via env, never interpolated into a script
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@v5
+      - name: Check out the workflow (${{ inputs.workflow-ref }})
+        uses: actions/checkout@v5
+        with:
+          repository: peterolah-qa/qavant-qa-workflow
+          ref: ${{ inputs.workflow-ref }}
+          path: .qa-workflow
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install the workflow tools
+        run: npm ci --prefix .qa-workflow --no-audit --no-fund
+      - name: Lint the Playwright tests
+        run: node .qa-workflow/scripts/lint-tests.mjs "$CONFIG_PATH" --root .
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the project with its whole history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Install gitleaks ${{ env.GITLEAKS_VERSION }}
+        run: go install "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}" && echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Scan every commit
+        # .gitleaks.toml and .gitleaksignore in the project are honoured; findings are redacted in the log
+        run: gitleaks git . --redact --no-banner --verbose --exit-code 1

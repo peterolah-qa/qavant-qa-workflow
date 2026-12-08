@@ -39,6 +39,12 @@ Each test creates its own data and depends on no other test, so the suite runs i
 - Never `waitForTimeout`. Use web-first assertions (`await expect(locator).toHave…`).
 - Every test has at least one assertion on a business outcome, not only on visibility.
 
+**Enforced in CI** on every layer with `"runner": "playwright"` (`lint-tests.mjs`); a finding fails the PR. Run it locally before you hand over a test:
+
+{{guardrails}}
+
+A rule may be disabled only on one line, with the reason: `// eslint-disable-next-line <rule> -- <why this case is deliberate>`. The reviewer judges the reason.
+
 ## 4 · Names and traceability
 
 - Every test title carries the requirement ID it proves, matching `{{idPattern}}`, in parentheses at the end of the title.

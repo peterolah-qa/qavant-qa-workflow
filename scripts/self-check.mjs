@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The repo's own test. Every check has a control: something that MUST be rejected, so a tool that
 // accepted everything would fail here (journal R.3 in Qavant Pay: a lab that cannot fail proves nothing).
-import { readdir, readFile, writeFile, mkdtemp, cp } from 'node:fs/promises'
+import { readdir, readFile, writeFile, mkdtemp, mkdir, cp, rm } from 'node:fs/promises'
+import { randomInt } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -41,6 +42,97 @@ const lessons = path.join(tmp, 'lessons.md')
 await cp('examples/qavant-pay.lessons.md', lessons)
 await writeFile(lessons, (await readFile(lessons, 'utf8')).replace('vi.advanceTimersByTime(29_999)', 'vi.advanceTimersByTime(30_000)'))
 expect('AGENTS.md after a lesson changed', node('scripts/render-agents.mjs', 'examples/qavant-pay.config.json', '--lessons', lessons, '--out', 'examples/qavant-pay.AGENTS.md', '--check'), false)
+
+console.log('— guardrails: test lint')
+// A throwaway project with one Playwright layer. Each bad test breaks exactly one rule, and the output
+// must name that rule: a linter that failed for any other reason would not count.
+const project = await mkdtemp(path.join(tmpdir(), 'qqw-lint-'))
+const projectConfig = {
+  layers: { unit: { runner: 'vitest', paths: ['tests/unit'], command: 'x' }, e2e: { runner: 'playwright', paths: ['tests/e2e'], command: 'x' } },
+}
+await writeFile(path.join(project, 'qa-workflow.config.json'), JSON.stringify(projectConfig))
+const lint = () => node('scripts/lint-tests.mjs', 'qa-workflow.config.json', '--root', project)
+const spec = async (body) => {
+  await rm(path.join(project, 'tests'), { recursive: true, force: true })
+  await mkdir(path.join(project, 'tests/e2e'), { recursive: true })
+  await mkdir(path.join(project, 'tests/unit'), { recursive: true })
+  // a unit test full of things the guardrails forbid: it must be ignored, it is not a Playwright layer
+  await writeFile(path.join(project, 'tests/unit/x.test.ts'), "test.only('u', async () => { await page.waitForTimeout(5) })\n")
+  await writeFile(path.join(project, 'tests/e2e/x.spec.ts'), `import { expect, test } from '@playwright/test'\n\n${body}\n`)
+}
+const clean = `test('balance (DASH-01)', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTestId('balance')).toBeVisible()
+})
+
+test('API only (API-01)', async ({ baseURL }) => {
+  test.skip(!baseURL, 'needs a deployment')
+  expect(baseURL).toBeTruthy()
+})`
+await spec(clean)
+expect('a clean Playwright test (and a forbidden unit test that is not linted)', lint(), true)
+await spec(`test('force with a reason (DASH-01)', async ({ page }) => {
+  // eslint-disable-next-line playwright/no-force-option -- deliberate: a user taps the disabled button anyway
+  await page.getByRole('button').click({ force: true })
+  await expect(page).toHaveURL('/')
+})`)
+expect('a disabled rule with a reason', lint(), true)
+
+const bad = {
+  'playwright/no-focused-test': `test.only('x (DASH-01)', async ({ page }) => { await expect(page).toHaveURL('/') })`,
+  'playwright/no-skipped-test': `test.skip('x (DASH-01)', async ({ page }) => { await expect(page).toHaveURL('/') })`,
+  'playwright/no-wait-for-timeout': `test('x (DASH-01)', async ({ page }) => { await page.waitForTimeout(400); await expect(page).toHaveURL('/') })`,
+  'playwright/missing-playwright-await': `test('x (DASH-01)', async ({ page }) => { expect(page.getByTestId('b')).toBeVisible() })`,
+  'playwright/prefer-web-first-assertions': `test('x (DASH-01)', async ({ page }) => { expect(await page.getByTestId('b').isVisible()).toBe(true) })`,
+  'playwright/expect-expect': `test('x (DASH-01)', async ({ page }) => { await page.goto('/') })`,
+  'playwright/no-conditional-in-test': `test('x (DASH-01)', async ({ page }) => { if (Math.random() > 0.5) await expect(page).toHaveURL('/') })`,
+  'playwright/no-force-option': `test('x (DASH-01)', async ({ page }) => { await page.getByRole('button').click({ force: true }); await expect(page).toHaveURL('/') })`,
+  'playwright/no-networkidle': `test('x (DASH-01)', async ({ page }) => { await page.waitForLoadState('networkidle'); await expect(page).toHaveURL('/') })`,
+  'playwright/no-page-pause': `test('x (DASH-01)', async ({ page }) => { await page.pause(); await expect(page).toHaveURL('/') })`,
+  'eslint-comments/require-description': `test('x (DASH-01)', async ({ page }) => {
+  // eslint-disable-next-line playwright/no-force-option
+  await page.getByRole('button').click({ force: true })
+  await expect(page).toHaveURL('/')
+})`,
+  'eslint-comments/no-unlimited-disable': `/* eslint-disable */\ntest('x (DASH-01)', async ({ page }) => { await page.waitForTimeout(400); await expect(page).toHaveURL('/') })`,
+}
+for (const [rule, body] of Object.entries(bad)) {
+  await spec(body)
+  const result = lint()
+  const named = result.stdout.includes(rule)
+  expect(`a test that breaks ${rule}`, named ? result : { ...result, status: 0 }, false)
+}
+await rm(path.join(project, 'tests/e2e'), { recursive: true, force: true })
+await mkdir(path.join(project, 'tests/e2e'), { recursive: true })
+expect('a Playwright layer with no test files (lints nothing)', lint(), false)
+await writeFile(path.join(project, 'qa-workflow.config.json'), JSON.stringify({ layers: { unit: projectConfig.layers.unit } }))
+expect('a config with no Playwright layer', lint(), false)
+
+console.log('— guardrails: secret scan')
+// The same command CI runs (gitleaks git), on a throwaway repository whose token is only in history.
+// The token is assembled here, so this repository never contains one.
+const gitleaks = spawnSync('gitleaks', ['version'], { encoding: 'utf8' })
+if (gitleaks.status !== 0) {
+  if (process.env.REQUIRE_GITLEAKS === '1') {
+    console.log('✘ gitleaks is not installed, but REQUIRE_GITLEAKS=1')
+    failed++
+  } else console.log('- skipped: gitleaks is not installed (CI runs it with REQUIRE_GITLEAKS=1)')
+} else {
+  const repo = await mkdtemp(path.join(tmpdir(), 'qqw-leak-'))
+  const git = (...a) => spawnSync('git', ['-C', repo, '-c', 'user.name=self-check', '-c', 'user.email=self-check@example.invalid', ...a], { encoding: 'utf8' })
+  const scan = () => spawnSync('gitleaks', ['git', repo, '--redact', '--no-banner', '--exit-code', '1'], { encoding: 'utf8' })
+  git('init', '-q')
+  await writeFile(path.join(repo, 'app.ts'), "export const api = 'https://example.invalid'\n")
+  git('add', '.'), git('commit', '-qm', 'clean')
+  expect('a repository without secrets', scan(), true)
+  const alnum = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+  const token = ['gh', 'p_'].join('') + Array.from({ length: 36 }, () => alnum[randomInt(alnum.length)]).join('')
+  await writeFile(path.join(repo, 'app.ts'), `export const token = '${token}'\n`)
+  git('commit', '-qam', 'oops')
+  await writeFile(path.join(repo, 'app.ts'), "export const token = process.env.TOKEN\n")
+  git('commit', '-qam', 'remove the token again')
+  expect('a token that was committed and then removed (still in history)', scan(), false)
+}
 
 if (failed) {
   console.error(`\n${failed} check(s) failed`)
