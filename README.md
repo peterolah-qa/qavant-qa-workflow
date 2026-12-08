@@ -110,6 +110,29 @@ A reviewer corrects a mistake the AI could repeat → labels the PR `ai-lesson` 
 
 `init.mjs` will write both for a new project (W7).
 
+
+### Triage of a failed run (W6)
+
+When the Playwright job fails, `triage.mjs` turns its JSON report into evidence a person can judge in a minute, and into a ready prompt for a model ([prompts/triage.md](prompts/triage.md)). Per failing test: title, project, file and line, the attempts (`failed → passed` is flaky), the error, the test's own stack frames, the end of its output, and which files the PR changed. Then a **first guess** from patterns, not from a model, and modest on purpose: *environment* (network, deploy), *flaky* (passed on retry), *test bug?* / *real bug?* (an assertion failed and only the test / only the app changed), otherwise *unsure*.
+
+**Everything is masked before it is written:** cookies (attributes like `Path` stay), bearer and basic credentials, passwords in URLs, GitHub, Anthropic, AWS and Netlify tokens, JWTs, private keys, UUIDs (in many apps the session id itself), long random strings, and the value of every environment variable whose name says it is a secret. Masking twice must change nothing, or the script refuses to write. The summary goes to the job summary; the files to an artifact. It never fails the job itself.
+
+```js
+// playwright.config.ts: a JSON report in CI
+reporter: process.env.CI ? [['html', { open: 'never' }], ['github'], ['json', { outputFile: 'reports/playwright.json' }]] : …
+```
+
+```yaml
+      - name: Triage of the failures (masked)
+        if: failure()
+        run: node .qa-workflow/scripts/triage.mjs --report reports/playwright.json --base "${{ github.event.pull_request.base.sha }}"
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with: { name: triage, path: triage/, retention-days: 14 }
+```
+
+The raw HTML report and the traces are **not** masked (a trace records request headers, cookies included). Keep them for maintainers: short retention, and only test accounts in the tests.
+
 ## Status
 
 | | Part | State |
@@ -119,8 +142,8 @@ A reviewer corrects a mistake the AI could repeat → labels the PR `ai-lesson` 
 | W2 | Guardrails: 23 test lint rules with reasons, secret scan of the whole history | ✅ v1.2.0 |
 | W3 | QA gate: new tests name a traced requirement, qa-trace template, PR template, burn-in of touched specs | ✅ v1.3.0 |
 | W4 | Mutation gate on the logic layer (StrykerJS), re-runnable fault injection with verdicts the QA gate checks | ✅ v1.4.0 |
-| W5 | Golden set from 7 real bugs, results per model | planned ([#6](https://github.com/peterolah-qa/qavant-qa-workflow/issues/6)) |
-| W6 | Failure triage in CI with masked logs | planned ([#7](https://github.com/peterolah-qa/qavant-qa-workflow/issues/7)) |
+| W5 | Golden set from 7 real bugs, results per model | postponed ([#6](https://github.com/peterolah-qa/qavant-qa-workflow/issues/6)) |
+| W6 | Failure triage in CI: masked evidence, a first guess, a ready prompt | ✅ v1.5.0 |
 | W7 | `init.mjs` and adoption in a second repository | planned ([#8](https://github.com/peterolah-qa/qavant-qa-workflow/issues/8)) |
 
 ## Versioning
@@ -139,10 +162,11 @@ node scripts/qa-gate.mjs qa-workflow.config.json --root path/to/project --base o
 node scripts/burn-in.mjs qa-workflow.config.json --root path/to/project --base origin/main --dry-run
 node scripts/mutation.mjs qa-workflow.config.json --root path/to/project --all          # needs a clean working tree
 node scripts/faults.mjs qa-workflow.config.json path/to/feature.faults.json --root path/to/project
+node scripts/triage.mjs --report path/to/project/reports/playwright.json --root path/to/project --base origin/main
 npm run render:example   # after changing the template or the example lessons
 ```
 
-Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`, one test per guardrail rule that must be rejected **with that rule named**, a Playwright layer with no files, a token that was committed and removed again, nine QA-gate cases in a throwaway repository (a renamed test without an ID, an undefined ID, a trace without its "Seen failure" section …) the specs burn-in picks through the import graph, every fault-injection verdict (KILLED, SURVIVED, INVALID, BASELINE) and faults files that are unrun, not killed, invalid or out of date. A tool that accepted everything would fail it. The secret-scan controls need [gitleaks](https://github.com/gitleaks/gitleaks) locally; CI requires them.
+Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`, one test per guardrail rule that must be rejected **with that rule named**, a Playwright layer with no files, a token that was committed and removed again, nine QA-gate cases in a throwaway repository (a renamed test without an ID, an undefined ID, a trace without its "Seen failure" section …) the specs burn-in picks through the import graph, every fault-injection verdict (KILLED, SURVIVED, INVALID, BASELINE) and faults files that are unrun, not killed, invalid or out of date, eleven kinds of secret planted at runtime that must not survive masking, and every first guess of the triage. A tool that accepted everything would fail it. The secret-scan controls need [gitleaks](https://github.com/gitleaks/gitleaks) locally; CI requires them.
 
 ---
 
