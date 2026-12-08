@@ -1,0 +1,47 @@
+{
+  "$schema": "https://raw.githubusercontent.com/peterolah-qa/qavant-qa-workflow/v1/schema/qa-workflow.config.schema.json",
+  "schemaVersion": 1,
+  "project": {
+    "name": "Qavant Pay",
+    "repository": "peterolah-qa/qavant-pay",
+    "domain": "Demo neo-bank: PIN login, transfers with daily limits and idempotency, history. Risks: money integrity, concurrency, IDOR."
+  },
+  "stack": { "language": "typescript", "e2e": "playwright", "unit": "vitest", "packageManager": "npm" },
+  "layers": {
+    "unit": {
+      "paths": ["tests/unit"],
+      "command": "npx vitest run tests/unit",
+      "notes": "Domain rules and boundary values (0.01 €, 0.001, Europe/Bratislava day)."
+    },
+    "integration": {
+      "paths": ["tests/integration"],
+      "command": "npm run test:db",
+      "notes": "Real Postgres: race tests, SQL round-trip budgets, reconnect behaviour."
+    },
+    "api": {
+      "paths": ["tests/api"],
+      "command": "npx playwright test --project=api",
+      "notes": "Runs against a deployment (preview or production); skips on localhost."
+    },
+    "e2e": {
+      "paths": ["tests/e2e"],
+      "command": "npx playwright test --project=mobile-chrome --project=desktop-chrome",
+      "notes": "Mocked bank for UI states, *.live.spec.ts against the real stack."
+    }
+  },
+  "logicPaths": ["packages/core/src"],
+  "fixtures": [
+    { "name": "mockBank", "kind": "mock", "path": "tests/e2e/support/mock-bank.ts", "use": "Any UI state, including ones that are hard to produce for real (lost response, lockout, slow search). Uses the real domain code, so it cannot drift from the server." },
+    { "name": "pin", "kind": "page-object", "path": "tests/e2e/pages/PinPage.ts", "use": "Open the app and log in; never type the PIN with raw locators." },
+    { "name": "dashboard", "kind": "page-object", "path": "tests/e2e/pages/DashboardPage.ts", "use": "Balance, recent activity and navigation from Home." },
+    { "name": "transfer", "kind": "page-object", "path": "tests/e2e/pages/TransferPage.ts", "use": "Fill, review and send a transfer." },
+    { "name": "history", "kind": "page-object", "path": "tests/e2e/pages/HistoryPage.ts", "use": "Filters, search and paging of the transaction list." },
+    { "name": "detail", "kind": "page-object", "path": "tests/e2e/pages/DetailPage.ts", "use": "One transaction's detail and its 404." },
+    { "name": "axe", "kind": "fixture", "path": "tests/e2e/support/axe.ts", "use": "WCAG 2.2 AA audit of the current state." }
+  ],
+  "requirements": {
+    "idPattern": "^(AUTH|TRF|BR|HIST|DET|DASH|API|VIS|MOB)-\\d{2}$",
+    "sources": ["docs/design/PRD.md", "docs/journal.md"]
+  },
+  "trace": { "dir": "docs/qa-trace" }
+}

@@ -1,0 +1,2 @@
+{ "schemaVersion": 1, "project": { "name": "X", "repository": "a/b" }, "stack": { "language": "typescript", "e2e": "playwright" },
+  "layers": {}, "requirements": { "idPattern": "^R-\\d+$" }, "trace": { "dir": "docs/qa-trace" } }

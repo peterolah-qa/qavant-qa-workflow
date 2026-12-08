@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/peterolah-qa/qavant-qa-workflow/schema/qa-workflow.config.schema.json",
+  "title": "Qavant QA workflow – project configuration",
+  "description": "Everything that differs between projects using the workflow. The rules, prompts and gates read this file instead of guessing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "project", "stack", "layers", "requirements", "trace"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "repository"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+        "domain": { "type": "string", "description": "One line: what the product does and what is risky about it." }
+      }
+    },
+    "stack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["language", "e2e"],
+      "properties": {
+        "language": { "enum": ["typescript", "javascript", "python"] },
+        "e2e": { "enum": ["playwright", "pytest-playwright", "selenium", "none"] },
+        "unit": { "enum": ["vitest", "jest", "pytest", "none"] },
+        "packageManager": { "enum": ["npm", "pnpm", "yarn", "pip", "poetry", "uv"] }
+      }
+    },
+    "layers": {
+      "type": "object",
+      "description": "Where each kind of test lives and how it runs. The layer filter sends every scenario to the cheapest layer that can prove it.",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "unit": { "$ref": "#/$defs/layer" },
+        "integration": { "$ref": "#/$defs/layer" },
+        "api": { "$ref": "#/$defs/layer" },
+        "component": { "$ref": "#/$defs/layer" },
+        "e2e": { "$ref": "#/$defs/layer" }
+      }
+    },
+    "logicPaths": {
+      "type": "array",
+      "description": "Source folders with business logic. Mutation testing runs only here (W4).",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "fixtures": {
+      "type": "array",
+      "description": "The catalogue the AI must use to prepare state, instead of clicking through the UI.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "kind", "path", "use"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["fixture", "page-object", "api-helper", "mock", "factory"] },
+          "path": { "type": "string", "minLength": 1 },
+          "use": { "type": "string", "minLength": 1, "description": "When to use it, in one sentence." }
+        }
+      }
+    },
+    "requirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["idPattern"],
+      "properties": {
+        "idPattern": { "type": "string", "description": "Regular expression for requirement IDs that test names carry, e.g. TRF-04." },
+        "sources": { "type": "array", "items": { "type": "string" }, "description": "PRD, ADR or spec files the test design reads." }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dir"],
+      "properties": {
+        "dir": { "type": "string", "minLength": 1, "description": "Where qa-trace files live (W3)." }
+      }
+    }
+  },
+  "$defs": {
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["paths", "command"],
+      "properties": {
+        "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "command": { "type": "string", "minLength": 1 },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}

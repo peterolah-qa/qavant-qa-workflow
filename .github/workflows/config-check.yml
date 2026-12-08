@@ -1,0 +1,43 @@
+# Reusable: validates a project's qa-workflow.config.json – the schema, and that every path it names exists.
+#
+#   jobs:
+#     qa-config:
+#       uses: peterolah-qa/qavant-qa-workflow/.github/workflows/config-check.yml@v1
+#
+# The other gates (W2–W6) read the same file, so a wrong path fails here first, with a clear message.
+name: QA workflow · config check
+on:
+  workflow_call:
+    inputs:
+      config-path:
+        description: Path of the config in the calling repository
+        type: string
+        default: qa-workflow.config.json
+      workflow-ref:
+        description: Version of qavant-qa-workflow whose schema to use (keep it equal to the @ref in `uses:`)
+        type: string
+        default: v1
+permissions:
+  contents: read
+jobs:
+  config-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the project
+        uses: actions/checkout@v5
+      - name: Check out the workflow (${{ inputs.workflow-ref }})
+        uses: actions/checkout@v5
+        with:
+          repository: peterolah-qa/qavant-qa-workflow
+          ref: ${{ inputs.workflow-ref }}
+          path: .qa-workflow
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install the validator
+        run: npm ci --prefix .qa-workflow --no-audit --no-fund
+      - name: Validate the config
+        env:
+          CONFIG_PATH: ${{ inputs.config-path }} # via env, never interpolated into the script
+        run: node .qa-workflow/scripts/validate-config.mjs "$CONFIG_PATH" --root .
