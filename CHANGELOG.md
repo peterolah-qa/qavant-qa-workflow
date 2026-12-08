@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.0 – 2026-12-08 (W4)
+
+- Mutation gate (`scripts/mutation.mjs`, reusable `mutation.yml`, job *Logic layer*): StrykerJS on the files of `logicPaths` a change touches (or `--all`), with the project's Vitest or Jest. Every mutant killed, or disabled with a reason; a disable without a reason, a survivor or an uncovered mutant fails. Runs in place (workspace symlinks), refuses a dirty tree, verifies the restore
+- Fault injection (`scripts/faults.mjs`, `lib/faults.mjs`, `schema/faults.schema.json`): faults as JSON next to the trace; baseline run, exactly-once injection (L-005), the named test must fail, a test that did not run is INVALID (L-006), the code is always restored; `--write` records verdicts and the commit. Playwright, Vitest and Jest reports
+- QA gate: a faults file touched by a PR must be valid and every fault KILLED; every faults file must still fit the code
+- `AGENTS.md`: how to treat equivalent mutants (rewrite before disabling; a line disable hides every mutant of that mutator on the line) and how to record a fault
+- Self-check: 12 fault-injection decisions, 5 faults-file cases, 4 mutation cases; breaking the verdict or the disable-reason check makes it fail
+
 ## v1.3.0 – 2026-12-08 (W3)
 
 - QA gate (`scripts/qa-gate.mjs`, reusable `qa-gate.yml`, job *Traceability*): every test a PR adds names a requirement ID in its title or describe, the ID is defined in `requirements.sources`, a qa-trace in `trace.dir` mentions it, and a trace the PR touches has its sections. Existing tests are not judged; `--debt` reports how many carry an ID

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/peterolah-qa/qavant-qa-workflow/schema/faults.schema.json",
+  "title": "Faults of one feature: the seen failure of each test, re-runnable (scripts/faults.mjs)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["feature", "faults"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "feature": { "type": "string", "minLength": 1 },
+    "trace": { "type": "string", "description": "The qa-trace this file belongs to" },
+    "note": { "type": "string" },
+    "faults": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "what", "file", "find", "replace", "test"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9-]*$" },
+          "what": { "type": "string", "minLength": 1, "description": "The bug this fault imitates, in one line" },
+          "file": { "type": "string", "minLength": 1 },
+          "find": { "type": "string", "minLength": 1, "description": "Must occur exactly once in the file (L-005)" },
+          "replace": { "type": "string" },
+          "test": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "title"],
+            "properties": {
+              "file": { "type": "string", "minLength": 1 },
+              "title": { "type": "string", "minLength": 1, "description": "A part of the full test title; the test(s) it matches must fail" },
+              "project": { "type": "string", "description": "Playwright project" }
+            }
+          }
+        }
+      }
+    },
+    "results": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["verdict", "commit", "date"],
+        "properties": {
+          "verdict": { "enum": ["KILLED", "SURVIVED", "INVALID", "BASELINE", "NOT INJECTED"] },
+          "commit": { "type": "string" },
+          "date": { "type": "string" },
+          "failed": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

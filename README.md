@@ -60,6 +60,9 @@ jobs:
   qa-gate:
     name: QA gate
     uses: peterolah-qa/qavant-qa-workflow/.github/workflows/qa-gate.yml@v1
+  mutation:
+    name: Mutation
+    uses: peterolah-qa/qavant-qa-workflow/.github/workflows/mutation.yml@v1
 ```
 
 `ai-rules` validates the config and the lessons, fails when `AGENTS.md` is stale or edited by hand, and fails a PR labelled `ai-lesson` that does not add the lesson its review taught. (`config-check.yml` runs the config part alone.)
@@ -81,6 +84,26 @@ jobs:
 
 It picks the specs that changed and the specs that import a changed page object, fixture or mock, and runs them 5 times with no retries. It needs no npm install.
 
+### No test without a seen failure (W4)
+
+**Mutation** (`mutation.yml`, job *Logic layer*) runs [StrykerJS](https://stryker-mutator.io) on the files of `logicPaths` a PR touches, with the project's own unit runner (Vitest or Jest; add `@stryker-mutator/core` and the runner as devDependencies). Every mutant must be killed by a test, or disabled in the code **with the reason** it cannot change behaviour. It runs in place, because workspace packages resolve through symlinks to the real files and a sandbox copy would never be loaded; so it refuses a dirty working tree and checks that every file is back afterwards.
+
+**Fault injection** (`faults.mjs`) is for what a mutant cannot reach: a UI that must hide an amount, a notice that must appear. A fault is a few lines of JSON next to the qa-trace ([schema](schema/faults.schema.json), [example](https://github.com/peterolah-qa/qavant-pay/blob/main/docs/qa-trace/R1-home-dashboard.faults.json)):
+
+```json
+{ "id": "E3", "what": "hiding is not remembered in the tab",
+  "file": "apps/web/src/hooks/useHiddenAmounts.ts",
+  "find": "const [hidden, setHidden] = useState(read)",
+  "replace": "const [hidden, setHidden] = useState<boolean>(() => read() && false)",
+  "test": { "file": "tests/e2e/dashboard.spec.ts", "title": "S11 · hidden stays hidden", "project": "mobile-chrome" } }
+```
+
+```bash
+node <qavant-qa-workflow>/scripts/faults.mjs qa-workflow.config.json docs/qa-trace/R1-home-dashboard.faults.json --write
+```
+
+For each fault it runs the named test **without** the fault (it must pass, or its failure would prove nothing), puts the fault in (the `find` must occur exactly once), runs the test again (it must fail; a test that did not run because the build broke is **INVALID**, not a kill) and puts the code back, also on Ctrl+C. `--write` records the verdicts and the commit; the QA gate fails a PR whose faults file has a fault that is not KILLED, or a fault whose code has changed so it no longer fits.
+
 ### The feedback loop
 
 A reviewer corrects a mistake the AI could repeat → labels the PR `ai-lesson` → the PR adds a **Do/Don't pair with the real code** to the lessons file → `AGENTS.md` is re-rendered → the next generation starts from it. Concrete examples from the repository work far better on a model than abstract rules.
@@ -95,7 +118,7 @@ A reviewer corrects a mistake the AI could repeat → labels the PR `ai-lesson` 
 | W1 | AGENTS.md with Do/Don't pairs and fixtures catalogue, versioned prompts, `ai-lesson` loop | ✅ v1.1.0 |
 | W2 | Guardrails: 23 test lint rules with reasons, secret scan of the whole history | ✅ v1.2.0 |
 | W3 | QA gate: new tests name a traced requirement, qa-trace template, PR template, burn-in of touched specs | ✅ v1.3.0 |
-| W4 | Mutation testing on the logic layer, fault injection for E2E | planned ([#5](https://github.com/peterolah-qa/qavant-qa-workflow/issues/5)) |
+| W4 | Mutation gate on the logic layer (StrykerJS), re-runnable fault injection with verdicts the QA gate checks | ✅ v1.4.0 |
 | W5 | Golden set from 7 real bugs, results per model | planned ([#6](https://github.com/peterolah-qa/qavant-qa-workflow/issues/6)) |
 | W6 | Failure triage in CI with masked logs | planned ([#7](https://github.com/peterolah-qa/qavant-qa-workflow/issues/7)) |
 | W7 | `init.mjs` and adoption in a second repository | planned ([#8](https://github.com/peterolah-qa/qavant-qa-workflow/issues/8)) |
@@ -114,10 +137,12 @@ node scripts/lessons.mjs path/to/.ai/lessons.md
 node scripts/lint-tests.mjs qa-workflow.config.json --root path/to/project
 node scripts/qa-gate.mjs qa-workflow.config.json --root path/to/project --base origin/main --debt
 node scripts/burn-in.mjs qa-workflow.config.json --root path/to/project --base origin/main --dry-run
+node scripts/mutation.mjs qa-workflow.config.json --root path/to/project --all          # needs a clean working tree
+node scripts/faults.mjs qa-workflow.config.json path/to/feature.faults.json --root path/to/project
 npm run render:example   # after changing the template or the example lessons
 ```
 
-Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`, one test per guardrail rule that must be rejected **with that rule named**, a Playwright layer with no files, a token that was committed and removed again, nine QA-gate cases in a throwaway repository (a renamed test without an ID, an undefined ID, a trace without its "Seen failure" section …) and the specs burn-in picks through the import graph. A tool that accepted everything would fail it. The secret-scan controls need [gitleaks](https://github.com/gitleaks/gitleaks) locally; CI requires them.
+Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`, one test per guardrail rule that must be rejected **with that rule named**, a Playwright layer with no files, a token that was committed and removed again, nine QA-gate cases in a throwaway repository (a renamed test without an ID, an undefined ID, a trace without its "Seen failure" section …) the specs burn-in picks through the import graph, every fault-injection verdict (KILLED, SURVIVED, INVALID, BASELINE) and faults files that are unrun, not killed, invalid or out of date. A tool that accepted everything would fail it. The secret-scan controls need [gitleaks](https://github.com/gitleaks/gitleaks) locally; CI requires them.
 
 ---
 

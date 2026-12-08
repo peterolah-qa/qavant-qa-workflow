@@ -84,8 +84,8 @@ A rule may be disabled only on one line, with the reason: `// eslint-disable-nex
 
 ## 5 · No test without a seen failure
 
-- **Logic** (`packages/core/src`): mutation testing on the changed files must kill the mutants your test is meant to catch.
-- **E2E:** inject the fault (mocked responses, `page.route()`), run the test, see it fail **for the right reason**, then restore. Write in the qa-trace how you saw it fail.
+- **Logic** (`packages/core/src`), **enforced in CI:** every mutant in the logic files a PR touches is killed by a test (`mutation.mjs`). Prefer rewriting code so an equivalent mutant cannot arise over disabling it; a `// Stryker disable next-line <mutator>: <reason>` switches off **every** mutant of that mutator on the line, so use it only after running without it and seeing that each one is equivalent. A disable without a reason fails CI.
+- **E2E (and any test a mutant cannot reach):** write the fault into `docs/qa-trace/<feature>.faults.json` (file, an exact `find` that occurs once, `replace`, and the test that must catch it) and run `faults.mjs … --write`. It runs the test without the fault (must pass), with it (must fail; a broken build is INVALID, not a kill) and always puts the code back. The QA gate checks that every recorded fault is KILLED and still fits the code.
 - A test that passes before the feature exists, or with the guard removed, is not done.
 - **Burn-in (CI):** every Playwright spec the PR touches, directly or through a page object, fixture or mock it imports, runs 5 times in a row with no retries. A test that fails once in five is flaky: fix the cause (wait for a state, isolate the data), never add retries.
 

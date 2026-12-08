@@ -1,0 +1,60 @@
+# Reusable: mutation testing on the logic layer (W4). Every mutant in the logic files the PR touches is killed
+# by a test or disabled in the code with the reason it cannot change behaviour. Needs @stryker-mutator/core and
+# the runner for stack.unit (vitest or jest) as devDependencies of the project.
+#
+#   jobs:
+#     mutation:
+#       name: Mutation
+#       uses: peterolah-qa/qavant-qa-workflow/.github/workflows/mutation.yml@v1
+name: QA workflow · Mutation
+on:
+  workflow_call:
+    inputs:
+      config-path:
+        description: Path of the config in the calling repository
+        type: string
+        default: qa-workflow.config.json
+      workflow-ref:
+        description: Version of qavant-qa-workflow to use (keep it equal to the @ref in `uses:`)
+        type: string
+        default: v1
+permissions:
+  contents: read
+jobs:
+  logic-layer:
+    name: Logic layer
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CONFIG_PATH: ${{ inputs.config-path }} # via env, never interpolated into a script
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - name: Check out the project with its history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check out the workflow (${{ inputs.workflow-ref }})
+        uses: actions/checkout@v5
+        with:
+          repository: peterolah-qa/qavant-qa-workflow
+          ref: ${{ inputs.workflow-ref }}
+          path: .qa-workflow
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install the project
+        run: npm ci
+      - name: Every mutant in the touched logic is killed or disabled with a reason
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "No base to compare with (first push of a branch): nothing to check."; exit 0
+          fi
+          node .qa-workflow/scripts/mutation.mjs "$CONFIG_PATH" --base "$BASE_SHA"
+      - name: Upload the report
+        if: ${{ !cancelled() && hashFiles('reports/mutation/mutation.html') != '' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: mutation-report
+          path: reports/mutation/mutation.html
+          retention-days: 14
