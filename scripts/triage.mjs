@@ -36,11 +36,13 @@ const mask = masker(process.env)
 const report = JSON.parse(await readFile(reportPath, 'utf8'))
 const failed = failures(report, root)
 let changed = []
+let diffNote = base ? null : 'no PR base given, so the guesses do not know what changed'
 if (base) {
   try {
     changed = changedFiles(root, mergeBase(root, base)).map((f) => f.path)
   } catch (e) {
-    console.log(`triage: could not read the diff (${e.message}); guessing without it`)
+    // said in the summary, not only in the log: without the diff the guesses are weaker, and the reader must know
+    diffNote = `the PR diff could not be read (${e.message.split('\n')[0]}), so the guesses do not know what changed. In a container job: git config --global --add safe.directory "$GITHUB_WORKSPACE"`
   }
 }
 
@@ -57,6 +59,7 @@ const lines = [
   '',
   'Masked: cookies, tokens, URL passwords, long random strings and secret environment values. The raw report and traces are in the job artifact.',
   '',
+  ...(diffNote ? [`> **Note:** ${mask(diffNote)}`, ''] : []),
   ...failed.flatMap((f, i) => [evidence(f, guesses[i], mask, changed), '']),
 ]
 const summary = lines.join('\n')

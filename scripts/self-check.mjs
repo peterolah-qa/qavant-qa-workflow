@@ -317,6 +317,8 @@ const report = { config: { rootDir: '/repo/tests' }, suites: [{ title: 'e2e/home
 ] }] }
 const fs = failures(report, '/repo')
 check('only failed and flaky tests are kept (4 of 5), with repository paths', fs.length === 4 && fs.every((f) => f.file === 'tests/e2e/home.spec.ts'))
+const abs = failures({ config: { rootDir: '/__w/app/app/tests' }, suites: [{ title: 'a.spec.ts', specs: [{ title: 'x', file: 'a.spec.ts', line: 1, tests: [{ projectName: 'api', status: 'unexpected', results: [{ status: 'failed', error: { message: 'boom', stack: 'Error: boom\n    at /__w/app/app/tests/a.spec.ts:6:39' }, stdout: [{ text: 'saved /__w/app/app/reports/x.json' }], stderr: [], attachments: [] }] }] }] }] }, '/__w/app/app')[0]
+check('runner paths become repository paths in stack and output', abs.stack.includes('at tests/a.spec.ts:6:39') && abs.output === 'saved reports/x.json')
 const v = (title, changed) => guess(fs.find((f) => f.title === title), changed).verdict
 check('flaky: failed, then passed on retry', v('retry', []) === 'flaky')
 check('environment: a network error, whatever else changed', v('network', ['tests/e2e/home.spec.ts']) === 'environment')
@@ -332,6 +334,8 @@ await writeFile(path.join(tdir, 'report.json'), JSON.stringify({ config: { rootD
 const triaged = spawnSync('node', ['scripts/triage.mjs', '--report', path.join(tdir, 'report.json'), '--out', path.join(tdir, 'out'), '--root', tdir], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: secrets.envDb } })
 const written = triaged.status === 0 ? (await readFile(path.join(tdir, 'out/summary.md'), 'utf8')) + (await readFile(path.join(tdir, 'out/prompt-1.md'), 'utf8')) : ''
 check('the CLI writes a summary and a prompt, and neither contains the cookie or the database URL', triaged.status === 0 && written.includes('leaks (DASH-01)') && written.includes('Suggest, do not fix') && !written.includes(secrets.cookie) && !written.includes(secrets.envDb))
+const nodiff = spawnSync('node', ['scripts/triage.mjs', '--report', path.join(tdir, 'report.json'), '--out', path.join(tdir, 'out2'), '--root', tdir, '--base', 'main'], { encoding: 'utf8' })
+check('a diff that cannot be read is said in the summary, not only in the log', nodiff.status === 0 && (await readFile(path.join(tdir, 'out2/summary.md'), 'utf8')).includes('the PR diff could not be read'))
 const missing = spawnSync('node', ['scripts/triage.mjs', '--report', path.join(tdir, 'nope.json')], { encoding: 'utf8' })
 check('no report (the run never started): says so and does not fail the job a second time', missing.status === 0 && missing.stdout.includes('no report'))
 

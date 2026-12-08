@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.1 – 2026-12-08
+
+- Triage: a PR diff that cannot be read is stated in the summary (it was only in the log, so the guesses were silently weaker). Found in CI: in the Playwright container git refused the workspace, because `safe.directory` was only set in the burn-in step, which a failed run skips
+- Triage: runner paths (`/__w/app/app/…`) become repository paths in stack and output
+
 ## v1.5.0 – 2026-12-08 (W6)
 
 - Failure triage (`scripts/triage.mjs`, `lib/triage.mjs`): turns a Playwright JSON report into masked evidence per failing test (attempts, error, the test's own stack frames, output tail, the PR's changed files), a first guess from patterns (environment, flaky, test bug?, real bug?, unsure) and a ready prompt per failure; job summary + files; never fails the job itself
