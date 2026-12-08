@@ -42,13 +42,25 @@ flowchart LR
 ## Adopting it
 
 1. Add `qa-workflow.config.json` to the project ([schema](schema/qa-workflow.config.schema.json), [example from Qavant Pay](examples/qavant-pay.config.json)).
-2. Call the gates from CI:
+2. Start the lessons file from [templates/lessons.md](templates/lessons.md) (default `.ai/lessons.md`). It is the only hand-written part of the rules.
+3. Generate the rules the AI reads: `node <qavant-qa-workflow>/scripts/render-agents.mjs qa-workflow.config.json` → `AGENTS.md` ([what it looks like for Qavant Pay](examples/qavant-pay.AGENTS.md)).
+4. Give the AI the live app through Playwright MCP ([example config](examples/mcp.json)) and the [prompts](prompts/).
+5. Call the gates from CI:
 
 ```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 jobs:
-  qa-config:
-    uses: peterolah-qa/qavant-qa-workflow/.github/workflows/config-check.yml@v1
+  ai-rules:
+    uses: peterolah-qa/qavant-qa-workflow/.github/workflows/ai-rules.yml@v1
 ```
+
+`ai-rules` validates the config and the lessons, fails when `AGENTS.md` is stale or edited by hand, and fails a PR labelled `ai-lesson` that does not add the lesson its review taught. (`config-check.yml` runs the config part alone.)
+
+### The feedback loop
+
+A reviewer corrects a mistake the AI could repeat → labels the PR `ai-lesson` → the PR adds a **Do/Don't pair with the real code** to the lessons file → `AGENTS.md` is re-rendered → the next generation starts from it. Concrete examples from the repository work far better on a model than abstract rules.
 
 `init.mjs` will write both for a new project (W7).
 
@@ -56,8 +68,8 @@ jobs:
 
 | | Part | State |
 | --- | --- | --- |
-| W0 | Repo skeleton, config schema + validator, reusable config check, versioning | ✅ this release |
-| W1 | AGENTS.md with Do/Don't pairs and fixtures catalogue, versioned prompts, `ai-lesson` loop | planned ([#2](https://github.com/peterolah-qa/qavant-qa-workflow/issues/2)) |
+| W0 | Repo skeleton, config schema + validator, reusable config check, versioning | ✅ v1.0.0 |
+| W1 | AGENTS.md with Do/Don't pairs and fixtures catalogue, versioned prompts, `ai-lesson` loop | ✅ v1.1.0 |
 | W2 | Guardrails: eslint-plugin-playwright with custom rules, secret scanning | planned ([#3](https://github.com/peterolah-qa/qavant-qa-workflow/issues/3)) |
 | W3 | QA gate: PR template, qa-trace per feature, burn-in of changed specs | planned ([#4](https://github.com/peterolah-qa/qavant-qa-workflow/issues/4)) |
 | W4 | Mutation testing on the logic layer, fault injection for E2E | planned ([#5](https://github.com/peterolah-qa/qavant-qa-workflow/issues/5)) |
@@ -73,11 +85,13 @@ Releases are tagged `vMAJOR.MINOR.PATCH`. The tag **`v1` moves** to the newest c
 
 ```bash
 npm ci
-npm test   # the example config passes, every config in examples/invalid is rejected
+npm test   # every check has a control that must be rejected
 node scripts/validate-config.mjs path/to/qa-workflow.config.json --root path/to/project
+node scripts/lessons.mjs path/to/.ai/lessons.md
+npm run render:example   # after changing the template or the example lessons
 ```
 
-The self-check includes a control: a validator that accepted everything would fail it.
+Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`. A tool that accepted everything would fail it.
 
 ---
 

@@ -1,15 +1,18 @@
 {
   "name": "qavant-qa-workflow",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Reusable AI-assisted QA workflow: rules, prompts, guardrails, gates and a golden set.",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "validate:example": "node scripts/validate-config.mjs examples/qavant-pay.config.json --skip-paths",
-    "test": "node scripts/self-check.mjs"
+    "test": "node scripts/self-check.mjs",
+    "render:example": "node scripts/render-agents.mjs examples/qavant-pay.config.json --lessons examples/qavant-pay.lessons.md --out examples/qavant-pay.AGENTS.md"
   },
   "devDependencies": {
-    "ajv": "8.17.1"
+    "ajv": "8.20.0"
   }
 }
