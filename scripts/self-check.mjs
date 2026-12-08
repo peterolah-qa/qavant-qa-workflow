@@ -177,6 +177,10 @@ expect('a new test naming an ID that is not defined (AUTH-99)',
   named(await pr('undefined', { 'tests/e2e/y.spec.ts': "test('y (AUTH-99)', async () => {})\n", 'docs/qa-trace/y.md': TRACE_OK.replace('AUTH-01', 'AUTH-99') }), 'not defined'), false)
 expect('a trace touched by the PR without a "Seen failure" section',
   named(await pr('bad-trace', { 'docs/qa-trace/login.md': TRACE_OK.replace('## 5 · Tests and seen failures\nmutant killed\n\n', '') }), 'Seen failure'), false)
+await put('tests/e2e/pending.spec.ts', "test('not committed yet', async () => {})\n")
+expect('a new test that is written but not committed (the gate would see nothing)',
+  named(node('scripts/qa-gate.mjs', 'qa-workflow.config.json', '--root', gate, '--base', 'main'), ''), false)
+g('clean', '-fdq', '--', 'tests')
 expect('a new transfer test with its own complete trace (TRF-01)',
   await pr('full', { 'tests/e2e/trf.spec.ts': "test('sends (TRF-01)', async () => {})\n", 'docs/qa-trace/transfer.md': TRACE_OK.replace('AUTH-01', 'TRF-01').replace('Login', 'Transfer') }), true)
 
