@@ -125,6 +125,7 @@ reporter: process.env.CI ? [['html', { open: 'never' }], ['github'], ['json', { 
 ```yaml
       - name: Triage of the failures (masked)
         if: failure()
+        # in a container job, git needs: git config --global --add safe.directory "$GITHUB_WORKSPACE"
         run: node .qa-workflow/scripts/triage.mjs --report reports/playwright.json --base "${{ github.event.pull_request.base.sha }}"
       - uses: actions/upload-artifact@v6
         if: failure()
