@@ -17,4 +17,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: No known vulnerabilities in the tools
+        run: npm audit --audit-level=moderate
       - run: npm test
