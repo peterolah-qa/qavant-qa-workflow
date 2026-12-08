@@ -1,0 +1,54 @@
+# Reusable: the QA gate (W3). A PR that adds tests must say what they prove and how they were designed:
+#   - every NEW test names a requirement ID, the ID is defined, and a qa-trace mentions it
+#   - every qa-trace the PR touches has its sections (status, requirement, human decision, seen failure, lessons)
+# Existing tests are not judged; the job reports how many of them carry an ID (the debt).
+#
+#   jobs:
+#     qa-gate:
+#       name: QA gate
+#       uses: peterolah-qa/qavant-qa-workflow/.github/workflows/qa-gate.yml@v1
+name: QA workflow · QA gate
+on:
+  workflow_call:
+    inputs:
+      config-path:
+        description: Path of the config in the calling repository
+        type: string
+        default: qa-workflow.config.json
+      workflow-ref:
+        description: Version of qavant-qa-workflow to use (keep it equal to the @ref in `uses:`)
+        type: string
+        default: v1
+permissions:
+  contents: read
+jobs:
+  traceability:
+    name: Traceability
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CONFIG_PATH: ${{ inputs.config-path }} # via env, never interpolated into a script
+      # a PR is measured from its base; a push to main from the previous commit on main
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - name: Check out the project with its history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check out the workflow (${{ inputs.workflow-ref }})
+        uses: actions/checkout@v5
+        with:
+          repository: peterolah-qa/qavant-qa-workflow
+          ref: ${{ inputs.workflow-ref }}
+          path: .qa-workflow
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install the workflow tools
+        run: npm ci --prefix .qa-workflow --no-audit --no-fund
+      - name: New tests name their requirement, every requirement has a trace
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "No base to compare with (first push of a branch): nothing to check."; exit 0
+          fi
+          node .qa-workflow/scripts/qa-gate.mjs "$CONFIG_PATH" --root . --base "$BASE_SHA" --debt

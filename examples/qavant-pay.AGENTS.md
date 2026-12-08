@@ -79,13 +79,15 @@ A rule may be disabled only on one line, with the reason: `// eslint-disable-nex
 ## 4 · Names and traceability
 
 - Every test title carries the requirement ID it proves, matching `^(AUTH|TRF|BR|HIST|DET|DASH|API|VIS|MOB)-\d{2}$`, in parentheses at the end of the title.
-- Every feature has a qa-trace in `docs/qa-trace`: what you proposed, what the human kept or rejected and why, which test, which layer, and how its failure was seen.
+- Every feature has a qa-trace in `docs/qa-trace`: what you proposed, what the human kept or rejected and why, which test, which layer, and how its failure was seen. Start from `templates/qa-trace.md` in qavant-qa-workflow.
+- **Enforced in CI (QA gate):** every *new* test names an ID, the ID is defined in the requirements, a qa-trace mentions it, and a trace the PR touches has its sections. Renaming a test makes it new.
 
 ## 5 · No test without a seen failure
 
 - **Logic** (`packages/core/src`): mutation testing on the changed files must kill the mutants your test is meant to catch.
 - **E2E:** inject the fault (mocked responses, `page.route()`), run the test, see it fail **for the right reason**, then restore. Write in the qa-trace how you saw it fail.
 - A test that passes before the feature exists, or with the guard removed, is not done.
+- **Burn-in (CI):** every Playwright spec the PR touches, directly or through a page object, fixture or mock it imports, runs 5 times in a row with no retries. A test that fails once in five is flaky: fix the cause (wait for a state, isolate the data), never add retries.
 
 ## 6 · Security
 

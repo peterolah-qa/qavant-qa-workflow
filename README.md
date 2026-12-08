@@ -57,11 +57,29 @@ jobs:
   guardrails:
     name: Guardrails
     uses: peterolah-qa/qavant-qa-workflow/.github/workflows/guardrails.yml@v1
+  qa-gate:
+    name: QA gate
+    uses: peterolah-qa/qavant-qa-workflow/.github/workflows/qa-gate.yml@v1
 ```
 
 `ai-rules` validates the config and the lessons, fails when `AGENTS.md` is stale or edited by hand, and fails a PR labelled `ai-lesson` that does not add the lesson its review taught. (`config-check.yml` runs the config part alone.)
 
 `guardrails` runs two jobs. **Test lint** checks the Playwright tests against [23 rules](guardrails/rules.mjs), each with the reason it exists, so the finding explains itself; the project needs no ESLint setup. A rule may be switched off on one line only, with a reason (`// eslint-disable-next-line <rule> -- <why>`), which the reviewer judges. It also fails when it lints nothing. **Secret scan** runs gitleaks over every commit, so a token that was committed and deleted again is still found; the project's `.gitleaks.toml` and `.gitleaksignore` are honoured.
+
+`qa-gate` checks every test the PR **adds**: its title (or a describe around it) names a requirement ID, the ID is defined in the requirements, and a qa-trace mentions it; a trace the PR touches must have its sections ([template](templates/qa-trace.md)). Existing tests are not judged, so adopting it never turns a project red; the job reports how many of them carry an ID. Copy the [PR template](templates/pull_request_template.md) to `.github/pull_request_template.md`.
+
+**Burn-in** runs in the project's own Playwright job, after the suite, because only that job knows how to reach the app (deploy preview, local server, container):
+
+```yaml
+      - uses: actions/checkout@v5 # the project, with fetch-depth: 0
+      - uses: actions/checkout@v5
+        with: { repository: peterolah-qa/qavant-qa-workflow, ref: v1, path: .qa-workflow }
+      - name: Burn-in of the specs this PR touches
+        if: github.event_name == 'pull_request'
+        run: node .qa-workflow/scripts/burn-in.mjs qa-workflow.config.json --base ${{ github.event.pull_request.base.sha }}
+```
+
+It picks the specs that changed and the specs that import a changed page object, fixture or mock, and runs them 5 times with no retries. It needs no npm install.
 
 ### The feedback loop
 
@@ -76,7 +94,7 @@ A reviewer corrects a mistake the AI could repeat → labels the PR `ai-lesson` 
 | W0 | Repo skeleton, config schema + validator, reusable config check, versioning | ✅ v1.0.0 |
 | W1 | AGENTS.md with Do/Don't pairs and fixtures catalogue, versioned prompts, `ai-lesson` loop | ✅ v1.1.0 |
 | W2 | Guardrails: 23 test lint rules with reasons, secret scan of the whole history | ✅ v1.2.0 |
-| W3 | QA gate: PR template, qa-trace per feature, burn-in of changed specs | planned ([#4](https://github.com/peterolah-qa/qavant-qa-workflow/issues/4)) |
+| W3 | QA gate: new tests name a traced requirement, qa-trace template, PR template, burn-in of touched specs | ✅ v1.3.0 |
 | W4 | Mutation testing on the logic layer, fault injection for E2E | planned ([#5](https://github.com/peterolah-qa/qavant-qa-workflow/issues/5)) |
 | W5 | Golden set from 7 real bugs, results per model | planned ([#6](https://github.com/peterolah-qa/qavant-qa-workflow/issues/6)) |
 | W6 | Failure triage in CI with masked logs | planned ([#7](https://github.com/peterolah-qa/qavant-qa-workflow/issues/7)) |
@@ -94,10 +112,12 @@ npm test   # every check has a control that must be rejected
 node scripts/validate-config.mjs path/to/qa-workflow.config.json --root path/to/project
 node scripts/lessons.mjs path/to/.ai/lessons.md
 node scripts/lint-tests.mjs qa-workflow.config.json --root path/to/project
+node scripts/qa-gate.mjs qa-workflow.config.json --root path/to/project --base origin/main --debt
+node scripts/burn-in.mjs qa-workflow.config.json --root path/to/project --base origin/main --dry-run
 npm run render:example   # after changing the template or the example lessons
 ```
 
-Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`, one test per guardrail rule that must be rejected **with that rule named**, a Playwright layer with no files, and a token that was committed and removed again. A tool that accepted everything would fail it. The secret-scan controls need [gitleaks](https://github.com/gitleaks/gitleaks) locally; CI requires them.
+Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`, one test per guardrail rule that must be rejected **with that rule named**, a Playwright layer with no files, a token that was committed and removed again, nine QA-gate cases in a throwaway repository (a renamed test without an ID, an undefined ID, a trace without its "Seen failure" section …) and the specs burn-in picks through the import graph. A tool that accepted everything would fail it. The secret-scan controls need [gitleaks](https://github.com/gitleaks/gitleaks) locally; CI requires them.
 
 ---
 

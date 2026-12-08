@@ -134,6 +134,81 @@ if (gitleaks.status !== 0) {
   expect('a token that was committed and then removed (still in history)', scan(), false)
 }
 
+console.log('— QA gate')
+// A throwaway repository: requirements, a trace, a legacy test without an ID, then one PR per case.
+// Each case starts from the same base commit on its own branch.
+const gate = await mkdtemp(path.join(tmpdir(), 'qqw-gate-'))
+const g = (...a) => spawnSync('git', ['-C', gate, '-c', 'user.name=self-check', '-c', 'user.email=self-check@example.invalid', ...a], { encoding: 'utf8' })
+const put = async (file, text) => {
+  await mkdir(path.dirname(path.join(gate, file)), { recursive: true })
+  await writeFile(path.join(gate, file), text)
+}
+const TRACE_OK = '# QA trace · Login\n\n**Status:** 3\n\n## 1 · Requirement\nAUTH-01\n\n## 4 · Human decision\nkept\n\n## 5 · Tests and seen failures\nmutant killed\n\n## 6 · Lessons\nnone\n'
+g('init', '-q', '-b', 'main')
+await put('qa-workflow.config.json', JSON.stringify({
+  layers: { unit: { runner: 'vitest', paths: ['tests/unit'], command: 'x' }, e2e: { runner: 'playwright', paths: ['tests/e2e'], command: 'x' } },
+  requirements: { idPattern: '^(AUTH|TRF)-\\d{2}$', sources: ['docs/requirements.md'] },
+  trace: { dir: 'docs/qa-trace' },
+}))
+await put('docs/requirements.md', '| AUTH-01 | login |\n| AUTH-02 | lockout |\n| TRF-01 | transfer |\n')
+await put('docs/qa-trace/login.md', TRACE_OK)
+await put('tests/e2e/legacy.spec.ts', "test('an old test without an id', async () => { expect(1).toBe(1) })\n")
+g('add', '.'), g('commit', '-qm', 'base')
+const pr = async (name, files) => {
+  g('checkout', '-q', '-B', name, 'main')
+  for (const [file, text] of Object.entries(files)) await put(file, text)
+  g('add', '.'), g('commit', '-qm', name)
+  return node('scripts/qa-gate.mjs', 'qa-workflow.config.json', '--root', gate, '--base', 'main')
+}
+const named = (result, text) => (result.stdout.includes(text) ? result : { ...result, status: 0 })
+expect('a PR that only edits the body of a legacy test (old debt is not judged)',
+  await pr('edit-legacy', { 'tests/e2e/legacy.spec.ts': "test('an old test without an id', async () => { expect(2).toBe(2) })\n" }), true)
+expect('a new test whose describe names a traced ID (AUTH-01)',
+  await pr('ok', { 'tests/e2e/login.spec.ts': "test.describe('login (AUTH-01)', () => { test('opens', async () => {}) })\n" }), true)
+expect('a new it.each test in a unit layer naming a traced ID',
+  await pr('each', { 'tests/unit/pin.test.ts': "describe('pin', () => { it.each([1, 2])('accepts %s (AUTH-01)', () => {}) })\n" }), true)
+expect('a new test without a requirement ID',
+  named(await pr('no-id', { 'tests/e2e/x.spec.ts': "test('does a thing', async () => {})\n" }), 'without a requirement ID'), false)
+expect('a renamed legacy test that still has no ID (a new title is a new test)',
+  named(await pr('rename', { 'tests/e2e/legacy.spec.ts': "test('an old test, renamed', async () => {})\n" }), 'without a requirement ID'), false)
+expect('a new test naming a defined ID that no trace mentions (AUTH-02)',
+  named(await pr('no-trace', { 'tests/e2e/lock.spec.ts': "test('locks (AUTH-02)', async () => {})\n" }), 'no qa-trace'), false)
+expect('a new test naming an ID that is not defined (AUTH-99)',
+  named(await pr('undefined', { 'tests/e2e/y.spec.ts': "test('y (AUTH-99)', async () => {})\n", 'docs/qa-trace/y.md': TRACE_OK.replace('AUTH-01', 'AUTH-99') }), 'not defined'), false)
+expect('a trace touched by the PR without a "Seen failure" section',
+  named(await pr('bad-trace', { 'docs/qa-trace/login.md': TRACE_OK.replace('## 5 · Tests and seen failures\nmutant killed\n\n', '') }), 'Seen failure'), false)
+expect('a new transfer test with its own complete trace (TRF-01)',
+  await pr('full', { 'tests/e2e/trf.spec.ts': "test('sends (TRF-01)', async () => {})\n", 'docs/qa-trace/transfer.md': TRACE_OK.replace('AUTH-01', 'TRF-01').replace('Login', 'Transfer') }), true)
+
+console.log('— burn-in (which specs it picks; the real run is proven in the project)')
+g('checkout', '-q', 'main')
+await put('tests/e2e/support/mock.ts', 'export const mock = 1\n')
+await put('tests/e2e/pages/Pin.ts', "import { mock } from '../support/mock.ts'\nexport const pin = mock\n")
+await put('tests/e2e/pin.spec.ts', "import { pin } from './pages/Pin.ts'\ntest('pin (AUTH-01)', async () => {})\n")
+await put('tests/e2e/other.spec.ts', "test('other (AUTH-01)', async () => {})\n")
+g('add', '.'), g('commit', '-qm', 'specs')
+const burn = async (name, files, ...extra) => {
+  g('checkout', '-q', '-B', name, 'main')
+  for (const [file, text] of Object.entries(files)) await put(file, text)
+  g('add', '.'), g('commit', '-qm', name)
+  return node('scripts/burn-in.mjs', 'qa-workflow.config.json', '--root', gate, '--base', 'main', '--dry-run', ...extra)
+}
+const picks = (label, result, want, not) => {
+  const ok = result.status === 0 && want.every((w) => result.stdout.includes(w)) && not.every((n) => !result.stdout.includes(n))
+  console.log(`${ok ? '✔' : '✘'} ${label}`)
+  if (!ok) (failed++, console.log(result.stdout + result.stderr))
+}
+picks('a changed mock two imports away → the spec that uses it, not the other one',
+  await burn('deep', { 'tests/e2e/support/mock.ts': 'export const mock = 2\n' }), ['tests/e2e/pin.spec.ts  (imports tests/e2e/support/mock.ts)'], ['other.spec.ts'])
+picks('a changed spec → only that spec',
+  await burn('one', { 'tests/e2e/other.spec.ts': "test('other (AUTH-01)', async () => { })\n" }), ['tests/e2e/other.spec.ts  (changed)', '× 5 runs'], ['pin.spec.ts'])
+picks('a change outside the Playwright layers → nothing to burn in',
+  await burn('none', { 'tests/unit/u.test.ts': "it('u', () => {})\n" }), ['nothing to burn in'], ['× 5'])
+picks('more touched specs than --max → only the ones that changed themselves',
+  await burn('max', { 'tests/e2e/support/mock.ts': 'export const mock = 3\n', 'tests/e2e/other.spec.ts': "test('other 2 (AUTH-01)', async () => {})\n" }, '--max', '1'),
+  ['more than --max 1', 'tests/e2e/other.spec.ts  (changed)'], ['pin.spec.ts  (imports'])
+expect('burn-in with --repeat 1 (that is not a burn-in)', node('scripts/burn-in.mjs', 'qa-workflow.config.json', '--root', gate, '--base', 'main', '--repeat', '1', '--dry-run'), false)
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`)
   process.exit(1)
