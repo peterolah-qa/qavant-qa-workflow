@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.5.0 – 2026-12-08 (W6)
+
+- Failure triage (`scripts/triage.mjs`, `lib/triage.mjs`): turns a Playwright JSON report into masked evidence per failing test (attempts, error, the test's own stack frames, output tail, the PR's changed files), a first guess from patterns (environment, flaky, test bug?, real bug?, unsure) and a ready prompt per failure; job summary + files; never fails the job itself
+- Masking (`lib/mask.mjs`): cookies (attributes kept), bearer/basic credentials, URL passwords, GitHub/Anthropic/AWS/Netlify tokens, JWTs, private keys, UUIDs (often the session id itself), long random strings, and the values of secret-looking environment variables (paths like PWD are not secrets); triage refuses to write output that masking would still change
+- `AGENTS.md`: what to do when CI fails
+- Self-check: 11 kinds of secret planted at runtime, readable evidence kept, every first guess, the CLI end to end; breaking the cookie and token rules makes it fail
+- W5 (golden set) postponed
+
 ## v1.4.1 – 2026-12-08
 
 - QA gate: fails when tests or traces have uncommitted changes, instead of judging the last commit and reporting "0 new tests". Found in Qavant Pay, where a local run before `git commit` gave a green light about nothing (journal 6.12)

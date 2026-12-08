@@ -89,6 +89,12 @@ A rule may be disabled only on one line, with the reason: `// eslint-disable-nex
 - A test that passes before the feature exists, or with the guard removed, is not done.
 - **Burn-in (CI):** every Playwright spec the PR touches, directly or through a page object, fixture or mock it imports, runs 5 times in a row with no retries. A test that fails once in five is flaky: fix the cause (wait for a state, isolate the data), never add retries.
 
+## 5b · When CI fails
+
+- Read the **Triage** section of the job summary first: masked evidence per failing test and a first guess. The guess comes from patterns; you give the verdict, using `prompts/triage.md`.
+- Never paste unmasked logs, cookies or traces into a chat or an issue. The triage output is already masked; the raw report artifact is not.
+- *flaky* means the same code gave two answers: find the cause (a wait for a state, shared data, order). Never add a retry or a sleep to make it green.
+
 ## 6 · Security
 
 - Synthetic test data only. Never paste real personal data, tokens, cookies, connection strings or secrets into a prompt, a test or a log.

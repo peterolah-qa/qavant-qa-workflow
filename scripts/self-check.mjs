@@ -265,6 +265,76 @@ picks('a change outside the logic paths → nothing to mutate', await mutate('m-
 expect('a Stryker disable with a reason', await mutate('m-reason', { 'src/app.ts': '// Stryker disable next-line BooleanLiteral: the flag is read by a test through the UI\nexport const shown = true\n' }), true)
 expect('a Stryker disable without a reason', named(await mutate('m-noreason', { 'src/app.ts': '// Stryker disable next-line BooleanLiteral\nexport const shown = true\n' }), 'without a reason'), false)
 
+console.log('— masking (W6): nothing secret leaves a failed run')
+const { masker } = await import('../lib/mask.mjs')
+// every secret is assembled here at runtime, so this repository never contains one
+const rnd = (n, abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789') => Array.from({ length: n }, () => abc[randomInt(abc.length)]).join('')
+const hex = (n) => rnd(n, '0123456789abcdef')
+const secrets = {
+  envDb: `postgres://qp:${rnd(16)}@ep-${hex(6)}.neon.tech/db`,
+  envKey: rnd(24),
+  cookie: hex(32),
+  bearer: rnd(28),
+  urlPass: rnd(14),
+  github: ['gh', 'p_'].join('') + rnd(36),
+  anthropic: ['sk', '-ant-'].join('') + rnd(40),
+  jwt: ['ey', 'J'].join('') + rnd(20) + '.' + ['ey', 'J'].join('') + rnd(30) + '.' + rnd(43),
+  aws: ['AK', 'IA'].join('') + rnd(16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'),
+  formToken: rnd(20),
+  bareUuid: `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`,
+}
+const leakEnv = { DATABASE_URL: secrets.envDb, PAYMENT_API_KEY: secrets.envKey, PWD: '/home/runner/work/app', CI: 'true' }
+const dirty = [
+  `Received: "qp_session=${secrets.cookie}; Path=/api; HttpOnly; Secure; SameSite=Strict"`,
+  `set-cookie: sid=${secrets.cookie}; Max-Age=86400`,
+  `{"authorization":"Bearer ${secrets.bearer}","x":1}`,
+  `Authorization: Bearer ${secrets.bearer}`,
+  `could not connect to ${secrets.envDb}`,
+  `mysql://admin:${secrets.urlPass}@db.internal:3306/app`,
+  `token ${secrets.github} / ${secrets.anthropic} / ${secrets.aws}`,
+  `jwt ${secrets.jwt}`,
+  `POST /login body: user=jana&csrf_token=${secrets.formToken}`,
+  `env: PAYMENT_API_KEY was ${secrets.envKey}`,
+  `sandbox ${secrets.bareUuid} not found`,
+  'at /home/runner/work/app/tests/e2e/dashboard.spec.ts:118:7',
+  'IBAN SK6409000000005123456789, 42.80 €, commit 1992d36, Path=/api',
+].join('\n')
+const masked = masker(leakEnv)(dirty)
+const leaked = Object.entries(secrets).filter(([, v]) => masked.includes(v) || masked.includes(v.slice(-12)))
+check(`all ${Object.keys(secrets).length} planted secrets are masked${leaked.length ? ` (leaked: ${leaked.map(([k]) => k).join(', ')})` : ''}`, leaked.length === 0)
+check('what triage needs stays readable: test path, IBAN, amount, short commit, cookie attributes', ['tests/e2e/dashboard.spec.ts:118:7', 'SK6409000000005123456789', '42.80 €', '1992d36', 'Path=/api', 'SameSite=Strict', 'Max-Age=86400', '/home/runner/work/app'].every((k) => masked.includes(k)))
+check('masking twice changes nothing (the guard triage relies on)', masker(leakEnv)(masked) === masked)
+
+console.log('— triage (W6)')
+const { failures, guess } = await import('../lib/triage.mjs')
+const result = (status, message = '', extra = {}) => ({ status, error: { message }, stdout: [], stderr: [], attachments: [], ...extra })
+const report = { config: { rootDir: '/repo/tests' }, suites: [{ title: 'e2e/home.spec.ts', specs: [
+  { title: 'passes', file: 'e2e/home.spec.ts', line: 3, tests: [{ projectName: 'mobile', status: 'expected', results: [result('passed')] }] },
+  { title: 'assertion', file: 'e2e/home.spec.ts', line: 9, tests: [{ projectName: 'mobile', status: 'unexpected', results: [result('failed', 'Expected: 3\nReceived: 2'), result('failed', 'Expected: 3\nReceived: 2')] }] },
+  { title: 'retry', file: 'e2e/home.spec.ts', line: 15, tests: [{ projectName: 'mobile', status: 'flaky', results: [result('failed', 'Timeout 5000ms exceeded'), result('passed')] }] },
+  { title: 'network', file: 'e2e/home.spec.ts', line: 21, tests: [{ projectName: 'mobile', status: 'unexpected', results: [result('failed', 'page.goto: net::ERR_CONNECTION_REFUSED at https://preview')] }] },
+  { title: 'wait', file: 'e2e/home.spec.ts', line: 27, tests: [{ projectName: 'mobile', status: 'unexpected', results: [result('timedOut', 'Test timeout of 30000ms exceeded. waiting for getByRole(\'button\')')] }] },
+] }] }
+const fs = failures(report, '/repo')
+check('only failed and flaky tests are kept (4 of 5), with repository paths', fs.length === 4 && fs.every((f) => f.file === 'tests/e2e/home.spec.ts'))
+const v = (title, changed) => guess(fs.find((f) => f.title === title), changed).verdict
+check('flaky: failed, then passed on retry', v('retry', []) === 'flaky')
+check('environment: a network error, whatever else changed', v('network', ['tests/e2e/home.spec.ts']) === 'environment')
+check('test bug?: an assertion failed and only the test changed', v('assertion', ['tests/e2e/home.spec.ts']) === 'test bug?')
+check('real bug?: an assertion failed and only application code changed', v('assertion', ['apps/web/src/Home.tsx']) === 'real bug?')
+check('unsure: an assertion failed and both changed', v('assertion', ['tests/e2e/home.spec.ts', 'apps/web/src/Home.tsx']) === 'unsure')
+check('unsure: a wait timed out (bug or wrong wait: the evidence does not decide)', v('wait', []) === 'unsure')
+
+const tdir = await mkdtemp(path.join(tmpdir(), 'qqw-triage-'))
+await writeFile(path.join(tdir, 'report.json'), JSON.stringify({ config: { rootDir: path.join(tdir, 'tests') }, suites: [{ title: 'x.spec.ts', specs: [
+  { title: 'leaks (DASH-01)', file: 'x.spec.ts', line: 1, tests: [{ projectName: 'api', status: 'unexpected', results: [result('failed', `Expected: 200\nReceived: 401 for cookie qp_session=${secrets.cookie}`, { stdout: [{ text: `DATABASE_URL=${secrets.envDb}\n` }] })] }] },
+] }] }))
+const triaged = spawnSync('node', ['scripts/triage.mjs', '--report', path.join(tdir, 'report.json'), '--out', path.join(tdir, 'out'), '--root', tdir], { encoding: 'utf8', env: { ...process.env, DATABASE_URL: secrets.envDb } })
+const written = triaged.status === 0 ? (await readFile(path.join(tdir, 'out/summary.md'), 'utf8')) + (await readFile(path.join(tdir, 'out/prompt-1.md'), 'utf8')) : ''
+check('the CLI writes a summary and a prompt, and neither contains the cookie or the database URL', triaged.status === 0 && written.includes('leaks (DASH-01)') && written.includes('Suggest, do not fix') && !written.includes(secrets.cookie) && !written.includes(secrets.envDb))
+const missing = spawnSync('node', ['scripts/triage.mjs', '--report', path.join(tdir, 'nope.json')], { encoding: 'utf8' })
+check('no report (the run never started): says so and does not fail the job a second time', missing.status === 0 && missing.stdout.includes('no report'))
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`)
   process.exit(1)
