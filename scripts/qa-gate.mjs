@@ -42,6 +42,18 @@ const idsIn = (s) => [...new Set(s.match(idSearch) ?? [])]
 const testDirs = Object.values(config.layers).flatMap((l) => l.paths)
 const traceDir = config.trace.dir.replace(/\/$/, '')
 
+// The gate judges commits. Uncommitted changes to tests or traces would be silently ignored, and a local run
+// before `git commit` would report "0 new tests": a green light about nothing (journal 6.12). Say so and stop.
+if (head === 'HEAD') {
+  const pending = git(root, 'status', '--porcelain', '--', ...testDirs, traceDir).out.split('\n').filter(Boolean)
+  if (pending.length) {
+    console.error(`✘ ${pending.length} uncommitted change(s) under the test or trace paths would not be judged:`)
+    for (const line of pending.slice(0, 10)) console.error(`    ${line}`)
+    console.error('  The QA gate checks commits. Commit first, then run it (or pass --head <ref> to judge a commit on purpose).')
+    process.exit(1)
+  }
+}
+
 const from = mergeBase(root, base, head)
 const changed = changedFiles(root, from, head)
 const findings = []

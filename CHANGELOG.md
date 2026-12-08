@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.1 – 2026-12-08
+
+- QA gate: fails when tests or traces have uncommitted changes, instead of judging the last commit and reporting "0 new tests". Found in Qavant Pay, where a local run before `git commit` gave a green light about nothing (journal 6.12)
+
 ## v1.4.0 – 2026-12-08 (W4)
 
 - Mutation gate (`scripts/mutation.mjs`, reusable `mutation.yml`, job *Logic layer*): StrykerJS on the files of `logicPaths` a change touches (or `--all`), with the project's Vitest or Jest. Every mutant killed, or disabled with a reason; a disable without a reason, a survivor or an uncovered mutant fails. Runs in place (workspace symlinks), refuses a dirty tree, verifies the restore
