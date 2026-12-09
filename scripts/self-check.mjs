@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The repo's own test. Every check has a control: something that MUST be rejected, so a tool that
 // accepted everything would fail here (journal R.3 in Qavant Pay: a lab that cannot fail proves nothing).
+import { existsSync } from 'node:fs'
 import { readdir, readFile, writeFile, mkdtemp, mkdir, cp, rm } from 'node:fs/promises'
 import { randomInt } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -340,6 +341,63 @@ const nodiff = spawnSync('node', ['scripts/triage.mjs', '--report', path.join(td
 check('a diff that cannot be read is said in the summary, not only in the log', nodiff.status === 0 && (await readFile(path.join(tdir, 'out2/summary.md'), 'utf8')).includes('the PR diff could not be read'))
 const missing = spawnSync('node', ['scripts/triage.mjs', '--report', path.join(tdir, 'nope.json')], { encoding: 'utf8' })
 check('no report (the run never started): says so and does not fail the job a second time', missing.status === 0 && missing.stdout.includes('no report'))
+
+console.log('— init (W7): adopting the workflow in a repository that has never seen it')
+const repo = async (files) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'qqw-init-'))
+  for (const [file, text] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(dir, file)), { recursive: true })
+    await writeFile(path.join(dir, file), text)
+  }
+  spawnSync('git', ['-C', dir, 'init', '-q'])
+  spawnSync('git', ['-C', dir, 'remote', 'add', 'origin', 'https://github.com/acme/site-tests.git'])
+  return dir
+}
+const init = (dir, ...a) => node('scripts/init.mjs', '--root', dir, ...a)
+const cfgOf = async (dir) => JSON.parse(await readFile(path.join(dir, 'qa-workflow.config.json'), 'utf8'))
+
+// a Playwright-only repository against a live site (like qavant-tests)
+const site = await repo({
+  'package.json': JSON.stringify({ name: 'site-tests', devDependencies: { '@playwright/test': '1.60.0', typescript: '5' } }),
+  'tsconfig.json': '{}',
+  'playwright.config.ts': "export default { testDir: './tests' }\n",
+  'tests/home.spec.ts': "test('home loads', async ({ page }) => { await page.goto('/'); await expect(page).toHaveTitle(/x/) })\n",
+})
+const dry = init(site)
+check('without --write: shows the plan and writes nothing', dry.status === 0 && dry.stdout.includes('Nothing written') && !existsSync(path.join(site, 'qa-workflow.config.json')))
+const wrote = init(site, '--write')
+const siteCfg = wrote.status === 0 ? await cfgOf(site) : {}
+check('a Playwright-only repository: one e2e layer in tests/, repository from the git remote, no logic layer', wrote.status === 0 &&
+  JSON.stringify(siteCfg.layers) === JSON.stringify({ e2e: { runner: 'playwright', paths: ['tests'], command: 'npx playwright test' } }) &&
+  siteCfg.project.repository === 'acme/site-tests' && siteCfg.logicPaths.length === 0)
+const caller = existsSync(path.join(site, '.github/workflows/qa-workflow.yml')) ? await readFile(path.join(site, '.github/workflows/qa-workflow.yml'), 'utf8') : ''
+check('its CI calls ai-rules, guardrails and the QA gate, and no mutation job (nothing to mutate)', ['ai-rules.yml@v1', 'guardrails.yml@v1', 'qa-gate.yml@v1'].every((w) => caller.includes(w)) && !caller.includes('mutation.yml'))
+check('the written config is valid and AGENTS.md matches it (no lessons yet is fine)',
+  node('scripts/validate-config.mjs', path.join(site, 'qa-workflow.config.json'), '--root', site).status === 0 &&
+  node('scripts/render-agents.mjs', 'qa-workflow.config.json', '--root', site, '--check').status === 0 &&
+  (await readFile(path.join(site, 'AGENTS.md'), 'utf8')).includes('No lessons yet'))
+await writeFile(path.join(site, 'CLAUDE.md'), 'my own notes\n')
+init(site, '--write')
+check('a second run never overwrites a file the project already has', (await readFile(path.join(site, 'CLAUDE.md'), 'utf8')) === 'my own notes\n')
+
+// a monorepo with unit tests and Playwright projects (like Qavant Pay)
+const mono = await repo({
+  'package.json': JSON.stringify({ name: 'bank', devDependencies: { '@playwright/test': '1.60.0', vitest: '5', typescript: '6' } }),
+  'tsconfig.json': '{}',
+  'playwright.config.ts': "export default { testDir: './tests', projects: [{ name: 'api', testDir: './tests/api' }, { name: 'web', testDir: './tests/e2e' }] }\n",
+  'tests/api/a.spec.ts': "test('a (TRF-01)', async () => {})\n",
+  'tests/e2e/b.spec.ts': "test('b (TRF-01)', async () => {})\n",
+  'tests/unit/c.test.ts': "it('c (TRF-01)', () => {})\n",
+  'packages/core/src/money.ts': 'export const cents = 1\n',
+  'docs/requirements.md': '| TRF-01 | transfer |\n| AUTH-02 | lockout |\n',
+})
+const monoRun = init(mono, '--write')
+const monoCfg = monoRun.status === 0 ? await cfgOf(mono) : { layers: {} }
+check('a monorepo: api and e2e from the Playwright projects, unit from Vitest, logic in packages/*/src',
+  monoCfg.layers.api?.paths?.[0] === 'tests/api' && monoCfg.layers.e2e?.paths?.[0] === 'tests/e2e' && monoCfg.layers.unit?.runner === 'vitest' &&
+  JSON.stringify(monoCfg.logicPaths) === JSON.stringify(['packages/core/src']))
+check('the ID pattern is built from the IDs the project already writes', monoCfg.requirements?.idPattern === '^(AUTH|TRF)-\\d{2}$')
+check('a logic layer gets the mutation job', (await readFile(path.join(mono, '.github/workflows/qa-workflow.yml'), 'utf8').catch(() => '')).includes('mutation.yml@v1'))
 
 if (failed) {
   console.error(`\n${failed} check(s) failed`)
