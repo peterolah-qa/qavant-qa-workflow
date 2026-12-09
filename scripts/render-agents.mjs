@@ -46,7 +46,9 @@ const layersTable = Object.entries(config.layers)
 const fixturesTable = (config.fixtures ?? []).length
   ? config.fixtures.map((f) => `| \`${f.name}\` | ${f.kind} | \`${f.path}\` | ${cell(f.use)} |`).join('\n')
   : '| – | – | – | No fixtures listed yet: add them to the config before generating tests. |'
-const lessonsBlock = lessons.map((l) => `### ${l.id} · ${l.title}\n\n${l.body}`).join('\n\n')
+const lessonsBlock = lessons.length
+  ? lessons.map((l) => `### ${l.id} · ${l.title}\n\n${l.body}`).join('\n\n')
+  : 'No lessons yet. The first review correction that the AI could repeat becomes L-001: a Do/Don\'t pair in the lessons file, in a PR labelled `ai-lesson`.'
 
 const values = {
   configFile,

@@ -41,6 +41,19 @@ flowchart LR
 
 ## Adopting it
 
+**The short way** (W7): in the project's root, with this repository checked out next to it:
+
+```bash
+node ../qavant-qa-workflow/scripts/init.mjs            # shows what it found and what it would write
+node ../qavant-qa-workflow/scripts/init.mjs --write    # writes it; never overwrites an existing file
+```
+
+It reads the repository (Playwright projects and their test folders, Vitest or Jest, `packages/*/src` or `src`, the requirement IDs already in `docs/requirements.md`, the GitHub remote), writes the config, an empty lessons file, `AGENTS.md`, `CLAUDE.md`, the requirements and trace folders, the PR template and the CI caller, and ends with an **adoption report**: the test-lint findings to fix before the first PR. It does not edit the project's own test job; burn-in and triage go there by hand (below). What it cannot know, a human adds: the fixtures the AI must use, and the commands that need a database or a server.
+
+Run on Qavant Pay, where everything had been set up by hand, it found the same four layers, the same logic layer and the same requirement prefixes; the commands were generic and the 7 fixtures missing. On [qavant-tests](https://github.com/peterolah-qa/qavant-tests), a Playwright-only monitor of a live site, it was the first adoption.
+
+**Or by hand:**
+
 1. Add `qa-workflow.config.json` to the project ([schema](schema/qa-workflow.config.schema.json), [example from Qavant Pay](examples/qavant-pay.config.json)). Mark each layer's `runner`; the guardrails lint every `"runner": "playwright"` layer.
 2. Start the lessons file from [templates/lessons.md](templates/lessons.md) (default `.ai/lessons.md`). It is the only hand-written part of the rules.
 3. Generate the rules the AI reads: `node <qavant-qa-workflow>/scripts/render-agents.mjs qa-workflow.config.json` → `AGENTS.md` ([what it looks like for Qavant Pay](examples/qavant-pay.AGENTS.md)).
@@ -145,7 +158,7 @@ The raw HTML report and the traces are **not** masked (a trace records request h
 | W4 | Mutation gate on the logic layer (StrykerJS), re-runnable fault injection with verdicts the QA gate checks | ✅ v1.4.0 |
 | W5 | Golden set from 7 real bugs, results per model | postponed ([#6](https://github.com/peterolah-qa/qavant-qa-workflow/issues/6)) |
 | W6 | Failure triage in CI: masked evidence, a first guess, a ready prompt | ✅ v1.5.0 |
-| W7 | `init.mjs` and adoption in a second repository | planned ([#8](https://github.com/peterolah-qa/qavant-qa-workflow/issues/8)) |
+| W7 | `init.mjs` and adoption in a second repository ([qavant-tests](https://github.com/peterolah-qa/qavant-tests)) | ✅ v1.6.0 |
 
 ## Versioning
 
@@ -164,10 +177,11 @@ node scripts/burn-in.mjs qa-workflow.config.json --root path/to/project --base o
 node scripts/mutation.mjs qa-workflow.config.json --root path/to/project --all          # needs a clean working tree
 node scripts/faults.mjs qa-workflow.config.json path/to/feature.faults.json --root path/to/project
 node scripts/triage.mjs --report path/to/project/reports/playwright.json --root path/to/project --base origin/main
+node scripts/init.mjs --root path/to/new/project                                          # dry run
 npm run render:example   # after changing the template or the example lessons
 ```
 
-Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`, one test per guardrail rule that must be rejected **with that rule named**, a Playwright layer with no files, a token that was committed and removed again, nine QA-gate cases in a throwaway repository (a renamed test without an ID, an undefined ID, a trace without its "Seen failure" section …) the specs burn-in picks through the import graph, every fault-injection verdict (KILLED, SURVIVED, INVALID, BASELINE) and faults files that are unrun, not killed, invalid or out of date, eleven kinds of secret planted at runtime that must not survive masking, and every first guess of the triage. A tool that accepted everything would fail it. The secret-scan controls need [gitleaks](https://github.com/gitleaks/gitleaks) locally; CI requires them.
+Every check in the self-check has a control: invalid configs, incomplete lessons, a hand-edited `AGENTS.md`, one test per guardrail rule that must be rejected **with that rule named**, a Playwright layer with no files, a token that was committed and removed again, nine QA-gate cases in a throwaway repository (a renamed test without an ID, an undefined ID, a trace without its "Seen failure" section …) the specs burn-in picks through the import graph, every fault-injection verdict (KILLED, SURVIVED, INVALID, BASELINE) and faults files that are unrun, not killed, invalid or out of date, eleven kinds of secret planted at runtime that must not survive masking, every first guess of the triage, and init on two kinds of repository (a Playwright-only monitor and a monorepo with unit tests). A tool that accepted everything would fail it. The secret-scan controls need [gitleaks](https://github.com/gitleaks/gitleaks) locally; CI requires them.
 
 ---
 

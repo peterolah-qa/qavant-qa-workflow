@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.6.0 – 2026-12-09 (W7)
+
+- `scripts/init.mjs`: adopts the workflow in an existing repository. Detects Playwright projects and their test folders (the deepest ones), Vitest or Jest test folders, `packages/*/src` or `src` as the logic layer, the requirement prefixes already used in `docs/requirements.md`, the GitHub remote. Writes the config, an empty lessons file, `AGENTS.md`, `CLAUDE.md`, requirements and trace folders, the PR template and the CI caller (mutation only when there is logic). Dry run by default; never overwrites; ends with an adoption report
+- An empty lessons file is valid: a new project starts with no lessons, and `AGENTS.md` says how the first one is made
+- First adoption: peterolah-qa/qavant-tests (a Playwright-only monitor of a live site). On Qavant Pay, init reproduced the hand-made structure; fixtures and environment-specific commands stay a human's job
+- Self-check: init on a Playwright-only repository and on a monorepo; dry run writes nothing; existing files are never overwritten
+
 ## v1.5.2 – 2026-12-08
 
 - Triage: network or deploy evidence wins over "passed on retry". The first real run (qavant-pay #99) guessed *flaky* for a `read ECONNRESET` that a retry survived, which points at the test instead of the network; now *environment*, with the retry noted

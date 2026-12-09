@@ -43,7 +43,7 @@ export function parseLessons(markdown) {
     if (lessons.some((l) => l.id === id)) problems.push(`${id}: duplicate id`)
     lessons.push({ id, title, source, why, dont, do: doIt, body: part.slice(header.length).trim() })
   }
-  if (parts.length === 0) problems.push('no lessons found (each starts with "## L-001 · Title")')
+  // no lessons yet is fine: a new project starts with none, and inventing one would be a fake rule (W7)
   return { lessons, problems }
 }
 
