@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.6.1 – 2026-12-09
+
+- Git errors "dubious ownership" carry the fix, for every tool (burn-in, QA gate, mutation, triage): set `safe.directory` in the same step, because a step with its own `HOME` reads another `.gitconfig`. Found adopting qavant-tests, where the burn-in step set `HOME: /root` like the test step and no longer saw the trust set earlier
+- Triage: a `page.goto` timeout is *environment* (the site did not load in time), not *flaky*, also when a retry passed. Found on the live-site monitor in qavant-tests
+
 ## v1.6.0 – 2026-12-09 (W7)
 
 - `scripts/init.mjs`: adopts the workflow in an existing repository. Detects Playwright projects and their test folders (the deepest ones), Vitest or Jest test folders, `packages/*/src` or `src` as the logic layer, the requirement prefixes already used in `docs/requirements.md`, the GitHub remote. Writes the config, an empty lessons file, `AGENTS.md`, `CLAUDE.md`, requirements and trace folders, the PR template and the CI caller (mutation only when there is logic). Dry run by default; never overwrites; ends with an adoption report
