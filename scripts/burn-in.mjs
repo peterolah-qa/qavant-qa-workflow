@@ -7,11 +7,17 @@
 // A spec is touched when it changed, or when a file it imports (page object, fixture, mock) changed.
 // More than --max touched specs (a shared fixture changed): only the specs that changed themselves
 // are burned in, and the output says so. The rest of the suite already ran once in the same job.
-import { existsSync } from 'node:fs'
+//
+// A run whose page never arrived (page.goto: net::ERR_* or a navigation timeout) did not judge the test. With a
+// JSON report (--report, default results.json, where the project's JSON reporter writes) such runs are reported
+// apart and do not fail the burn-in while they stay within --environment-budget (default 2 % of the runs, at
+// least 1) and no test hits them twice. Any other failure fails it, as before. No report: every failure counts.
+import { appendFileSync, existsSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { changedFiles, git, mergeBase, TEST_FILE, under } from '../lib/git.mjs'
+import { judge } from '../lib/burn-in.mjs'
 
 const all = process.argv.slice(2)
 const dash = all.indexOf('--')
@@ -23,8 +29,10 @@ const root = path.resolve(flag('--root', '.'))
 const base = flag('--base')
 const repeat = Number(flag('--repeat', 5))
 const max = Number(flag('--max', 10))
-if (!configFile || !base || !(repeat >= 2) || !(max >= 1)) {
-  console.error('usage: burn-in.mjs <qa-workflow.config.json> --base <sha|ref> [--repeat 5 (≥2)] [--max 10] [--root .] [--dry-run] [-- <playwright args>]')
+const reportFile = path.resolve(root, flag('--report', 'results.json'))
+const budget = Number(flag('--environment-budget', 0.02))
+if (!configFile || !base || !(repeat >= 2) || !(max >= 1) || !(budget >= 0 && budget < 0.2)) {
+  console.error('usage: burn-in.mjs <qa-workflow.config.json> --base <sha|ref> [--repeat 5 (≥2)] [--max 10] [--report results.json] [--environment-budget 0.02 (<0.2)] [--root .] [--dry-run] [-- <playwright args>]')
   process.exit(2)
 }
 const config = JSON.parse(await readFile(path.resolve(root, configFile), 'utf8'))
@@ -88,9 +96,42 @@ console.log(`burn-in: ${selected.length} spec(s) × ${repeat} runs, no retries`)
 for (const t of selected) console.log(`  ${t.spec}  (${t.why})`)
 if (args.includes('--dry-run')) process.exit(0)
 
+const started = Date.now()
 const run = spawnSync('npx', ['playwright', 'test', ...selected.map((t) => t.spec), `--repeat-each=${repeat}`, '--retries=0', ...passThrough], {
   cwd: root,
   stdio: 'inherit',
 })
-if (run.status !== 0) console.error(`\n✘ burn-in failed: a test touched by this change does not pass ${repeat} times in a row. Fix the cause; do not add retries.`)
-process.exit(run.status ?? 1)
+if (run.status === 0) process.exit(0)
+
+const summary = (text) => process.env.GITHUB_STEP_SUMMARY && appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`)
+const flaky = `✘ burn-in failed: a test touched by this change does not pass ${repeat} times in a row. Fix the cause; do not add retries.`
+// only this run's report: an older results.json (the full suite before) would judge the wrong run
+const fresh = existsSync(reportFile) && statSync(reportFile).mtimeMs >= started
+if (!fresh) {
+  console.error(`\n${flaky}\n  (no JSON report from this run at ${path.relative(root, reportFile)}: every failure counts, a page that never loaded too)`)
+  process.exit(run.status ?? 1)
+}
+const report = JSON.parse(await readFile(reportFile, 'utf8'))
+const v = judge(report, { budget, root })
+const line = (f) => `  ${f.file}:${f.line} › ${f.title.split(' › ').at(-1)}${f.project ? ` (${f.project})` : ''}: ${f.message.split('\n')[0].replace(/^\w*Error: /, '')}`
+if (v.environment.length) {
+  console.log(`\nburn-in: ${v.environment.length} of ${v.runs} runs never got their page (the navigation failed, the test was not judged):`)
+  for (const f of v.environment) console.log(line(f))
+}
+// a red run with a global error, or with nothing failed in the report (a crash, a config error), is never a pass
+if (report.errors?.length || (v.environment.length === 0 && v.other.length === 0)) {
+  console.error(`\n✘ burn-in failed: the run is red, but not on a test (${report.errors?.[0]?.message?.split('\n')[0] ?? 'see the output above'}).`)
+  process.exit(run.status ?? 1)
+}
+if (!v.pass) {
+  if (v.reason === 'test') console.error(`\n${flaky}`)
+  if (v.reason === 'repeated') console.error(`\n✘ burn-in failed: ${v.repeated.map(([k, n]) => `${k} could not load its page ${n} times`).join('; ')}. That is not the network by chance: check the URL and what the page needs to start.`)
+  if (v.reason === 'budget') console.error(`\n✘ burn-in cannot judge: ${v.environment.length} runs never got their page, more than the budget of ${v.budget} (${budget * 100} % of ${v.runs} runs). The environment is too unstable to say anything about the tests. Find out why the site does not answer (the triage step has the evidence); do not add retries.`)
+  summary(`### Burn-in\n\n${v.reason === 'budget' ? 'Cannot judge: too many runs never got their page.' : 'Failed.'} ${v.environment.length} navigation failure(s), ${v.other.length} other failure(s) in ${v.runs} runs.`)
+  process.exit(1)
+}
+const passed = v.runs - v.environment.length
+console.log(`\n✔ burn-in passed: ${passed} of ${v.runs} runs passed and the other ${v.environment.length} never reached the test (budget ${v.budget}). Every run that got its page passed. The environment failures stay visible in the job summary.`)
+if (process.env.GITHUB_ACTIONS) for (const f of v.environment) console.log(`::warning file=${f.file},line=${f.line}::burn-in: the page never arrived (${f.message.split('\n')[0].replace(/^\w*Error: /, '')}); this run did not judge the test`)
+summary(`### Burn-in\n\n✔ ${passed} of ${v.runs} runs passed. ${v.environment.length} run(s) never got their page (not counted against the tests, budget ${v.budget}):\n\n${v.environment.map((f) => `- \`${f.file}:${f.line}\` ${f.title}${f.project ? ` (${f.project})` : ''}: \`${f.message.split('\n')[0].replace(/^\w*Error: /, '')}\``).join('\n')}\n`)
+process.exit(0)
