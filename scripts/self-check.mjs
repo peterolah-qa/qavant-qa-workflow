@@ -313,15 +313,17 @@ const report = { config: { rootDir: '/repo/tests' }, suites: [{ title: 'e2e/home
   { title: 'assertion', file: 'e2e/home.spec.ts', line: 9, tests: [{ projectName: 'mobile', status: 'unexpected', results: [result('failed', 'Expected: 3\nReceived: 2'), result('failed', 'Expected: 3\nReceived: 2')] }] },
   { title: 'retry', file: 'e2e/home.spec.ts', line: 15, tests: [{ projectName: 'mobile', status: 'flaky', results: [result('failed', 'Timeout 5000ms exceeded'), result('passed')] }] },
   { title: 'network', file: 'e2e/home.spec.ts', line: 21, tests: [{ projectName: 'mobile', status: 'unexpected', results: [result('failed', 'page.goto: net::ERR_CONNECTION_REFUSED at https://preview')] }] },
+  { title: 'reset', file: 'e2e/home.spec.ts', line: 33, tests: [{ projectName: 'api', status: 'flaky', results: [result('failed', 'apiRequestContext.get: read ECONNRESET'), result('passed')] }] },
   { title: 'wait', file: 'e2e/home.spec.ts', line: 27, tests: [{ projectName: 'mobile', status: 'unexpected', results: [result('timedOut', 'Test timeout of 30000ms exceeded. waiting for getByRole(\'button\')')] }] },
 ] }] }
 const fs = failures(report, '/repo')
-check('only failed and flaky tests are kept (4 of 5), with repository paths', fs.length === 4 && fs.every((f) => f.file === 'tests/e2e/home.spec.ts'))
+check('only failed and flaky tests are kept (5 of 6), with repository paths', fs.length === 5 && fs.every((f) => f.file === 'tests/e2e/home.spec.ts'))
 const abs = failures({ config: { rootDir: '/__w/app/app/tests' }, suites: [{ title: 'a.spec.ts', specs: [{ title: 'x', file: 'a.spec.ts', line: 1, tests: [{ projectName: 'api', status: 'unexpected', results: [{ status: 'failed', error: { message: 'boom', stack: 'Error: boom\n    at /__w/app/app/tests/a.spec.ts:6:39' }, stdout: [{ text: 'saved /__w/app/app/reports/x.json' }], stderr: [], attachments: [] }] }] }] }] }, '/__w/app/app')[0]
 check('runner paths become repository paths in stack and output', abs.stack.includes('at tests/a.spec.ts:6:39') && abs.output === 'saved reports/x.json')
 const v = (title, changed) => guess(fs.find((f) => f.title === title), changed).verdict
 check('flaky: failed, then passed on retry', v('retry', []) === 'flaky')
 check('environment: a network error, whatever else changed', v('network', ['tests/e2e/home.spec.ts']) === 'environment')
+check('environment, not flaky: a connection reset that passed on retry is the network (qavant-pay #99)', v('reset', []) === 'environment' && guess(fs.find((f) => f.title === 'reset'), []).why.includes('passed on retry'))
 check('test bug?: an assertion failed and only the test changed', v('assertion', ['tests/e2e/home.spec.ts']) === 'test bug?')
 check('real bug?: an assertion failed and only application code changed', v('assertion', ['apps/web/src/Home.tsx']) === 'real bug?')
 check('unsure: an assertion failed and both changed', v('assertion', ['tests/e2e/home.spec.ts', 'apps/web/src/Home.tsx']) === 'unsure')

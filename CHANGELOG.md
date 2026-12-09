@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.2 – 2026-12-08
+
+- Triage: network or deploy evidence wins over "passed on retry". The first real run (qavant-pay #99) guessed *flaky* for a `read ECONNRESET` that a retry survived, which points at the test instead of the network; now *environment*, with the retry noted
+
 ## v1.5.1 – 2026-12-08
 
 - Triage: a PR diff that cannot be read is stated in the summary (it was only in the log, so the guesses were silently weaker). Found in CI: in the Playwright container git refused the workspace, because `safe.directory` was only set in the burn-in step, which a failed run skips
