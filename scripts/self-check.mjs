@@ -315,16 +315,22 @@ const report = { config: { rootDir: '/repo/tests' }, suites: [{ title: 'e2e/home
   { title: 'retry', file: 'e2e/home.spec.ts', line: 15, tests: [{ projectName: 'mobile', status: 'flaky', results: [result('failed', 'Timeout 5000ms exceeded'), result('passed')] }] },
   { title: 'network', file: 'e2e/home.spec.ts', line: 21, tests: [{ projectName: 'mobile', status: 'unexpected', results: [result('failed', 'page.goto: net::ERR_CONNECTION_REFUSED at https://preview')] }] },
   { title: 'reset', file: 'e2e/home.spec.ts', line: 33, tests: [{ projectName: 'api', status: 'flaky', results: [result('failed', 'apiRequestContext.get: read ECONNRESET'), result('passed')] }] },
+  { title: 'goto', file: 'e2e/home.spec.ts', line: 39, tests: [{ projectName: 'chromium', status: 'flaky', results: [result('timedOut', 'TimeoutError: page.goto: Timeout 45000ms exceeded.\nCall log:\n  - navigating to "https://site/#contact", waiting until "load"'), result('passed')] }] },
   { title: 'wait', file: 'e2e/home.spec.ts', line: 27, tests: [{ projectName: 'mobile', status: 'unexpected', results: [result('timedOut', 'Test timeout of 30000ms exceeded. waiting for getByRole(\'button\')')] }] },
 ] }] }
 const fs = failures(report, '/repo')
-check('only failed and flaky tests are kept (5 of 6), with repository paths', fs.length === 5 && fs.every((f) => f.file === 'tests/e2e/home.spec.ts'))
+check('only failed and flaky tests are kept (6 of 7), with repository paths', fs.length === 6 && fs.every((f) => f.file === 'tests/e2e/home.spec.ts'))
 const abs = failures({ config: { rootDir: '/__w/app/app/tests' }, suites: [{ title: 'a.spec.ts', specs: [{ title: 'x', file: 'a.spec.ts', line: 1, tests: [{ projectName: 'api', status: 'unexpected', results: [{ status: 'failed', error: { message: 'boom', stack: 'Error: boom\n    at /__w/app/app/tests/a.spec.ts:6:39' }, stdout: [{ text: 'saved /__w/app/app/reports/x.json' }], stderr: [], attachments: [] }] }] }] }] }, '/__w/app/app')[0]
 check('runner paths become repository paths in stack and output', abs.stack.includes('at tests/a.spec.ts:6:39') && abs.output === 'saved reports/x.json')
 const v = (title, changed) => guess(fs.find((f) => f.title === title), changed).verdict
 check('flaky: failed, then passed on retry', v('retry', []) === 'flaky')
 check('environment: a network error, whatever else changed', v('network', ['tests/e2e/home.spec.ts']) === 'environment')
 check('environment, not flaky: a connection reset that passed on retry is the network (qavant-pay #99)', v('reset', []) === 'environment' && guess(fs.find((f) => f.title === 'reset'), []).why.includes('passed on retry'))
+check('environment, not flaky: a page that did not load in time, even if a retry passed (qavant-tests #3)', v('goto', []) === 'environment' && guess(fs.find((f) => f.title === 'goto'), []).why.includes('did not finish loading'))
+const { explainGitError } = await import('../lib/git.mjs')
+const refused = "fatal: detected dubious ownership in repository at '/__w/qavant-tests/qavant-tests'"
+check('a git that refuses the workspace says how to fix it, in the error itself (qavant-tests #3)', explainGitError(refused).includes('safe.directory') && explainGitError(refused).includes('same step'))
+check('any other git error stays as it was', explainGitError('fatal: bad revision') === 'fatal: bad revision')
 check('test bug?: an assertion failed and only the test changed', v('assertion', ['tests/e2e/home.spec.ts']) === 'test bug?')
 check('real bug?: an assertion failed and only application code changed', v('assertion', ['apps/web/src/Home.tsx']) === 'real bug?')
 check('unsure: an assertion failed and both changed', v('assertion', ['tests/e2e/home.spec.ts', 'apps/web/src/Home.tsx']) === 'unsure')

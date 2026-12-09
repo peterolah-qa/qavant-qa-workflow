@@ -1,6 +1,6 @@
 {
   "name": "qavant-qa-workflow",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "description": "Reusable AI-assisted QA workflow: rules, prompts, guardrails, gates and a golden set.",
   "type": "module",
