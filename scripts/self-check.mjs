@@ -236,6 +236,21 @@ check('verdict INVALID: the named test did not run with the fault in (L-006)', v
 check('verdict BASELINE: red even without the fault', verdict(red, red).verdict === 'BASELINE')
 check('verdict BASELINE: the title matches no test', verdict([], red).verdict === 'BASELINE')
 
+console.log('— burn-in verdict (v1.7.0): a page that never arrived is not a flaky test; the real runs are proven in the project)')
+const { judge } = await import('../lib/burn-in.mjs')
+const bi = (fails, passes = 0) => ({ stats: { expected: passes, unexpected: fails.length, flaky: 0 }, config: { rootDir: '/r/tests' }, errors: [], suites: [{ title: 'x.spec.ts', specs: fails.map(([title, message], i) => ({ title, file: 'x.spec.ts', line: 10 + (title === 'same' ? 0 : i), tests: [{ projectName: 'chromium', status: 'unexpected', results: [{ status: 'failed', error: { message }, stdout: [], stderr: [], attachments: [] }] }] })) }] })
+const GONE = 'Error: page.goto: net::ERR_TIMED_OUT at https://qavant.dev/', SLOW = 'TimeoutError: page.goto: Timeout 45000ms exceeded.'
+check('one page that never arrived in 185 runs: within the budget, the burn-in passes', judge(bi([['a', GONE]], 184)).pass === true)
+check('a navigation timeout counts as a page that never arrived', judge(bi([['a', SLOW]], 184)).environment.length === 1)
+check('ANSI colours around the message do not hide it', judge(bi([['a', `\u001b[31m${GONE}\u001b[39m`]], 184)).environment.length === 1)
+check('rejected: an assertion failure next to it (one is enough, as before)', judge(bi([['a', GONE], ['b', 'Error: expect(received).toBe(expected)\nExpected: 2\nReceived: 1']], 183)).reason === 'test')
+check('rejected: an assertion that mentions page.goto later is still an assertion', judge(bi([['a', 'Error: expect(locator).toBeVisible() failed after page.goto: Timeout 45000ms exceeded']], 184)).reason === 'test')
+check('rejected: a test timeout is not a navigation failure', judge(bi([['a', 'Test timeout of 90000ms exceeded.']], 184)).reason === 'test')
+check('rejected: the same test failing to load twice (a wrong URL, not chance)', judge(bi([['same', GONE], ['same', SLOW]], 183)).reason === 'repeated')
+check('rejected: more pages lost than the budget (2 % of 10 runs → 1)', judge(bi([['a', GONE], ['b', SLOW]], 8)).reason === 'budget')
+check('4 lost of 185 with the default budget (3) → cannot judge', judge(bi([['a', GONE], ['b', GONE], ['c', GONE], ['d', GONE]], 181)).reason === 'budget')
+check('a budget of 0 still allows one lost page, never zero', judge(bi([['a', GONE]], 184), { budget: 0 }).pass === true)
+
 console.log('— QA gate: faults files')
 g('checkout', '-q', 'main')
 await put('src/app.ts', 'export const shown = true\n')

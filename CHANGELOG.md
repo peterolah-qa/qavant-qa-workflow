@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.7.0 – 2026-12-09
+
+- Burn-in: a run whose page never arrived (`page.goto` with `net::ERR_*` or a navigation timeout) is reported apart and does not count as a flaky test, while such runs stay within `--environment-budget` (default 2 % of the runs, at least one) and no test hits them twice. Any other failure fails the burn-in as before; above the budget it says it **cannot judge** and points at the environment; a red run with nothing failed in the report (a syntax error, a crash) never passes. The verdict reads this run's JSON report (`--report`, default `results.json`); without a fresh one every failure counts, so a project that does not opt in behaves as before. Warnings and a job-summary section list every lost page
+- Why: in qavant-tests (PR #4) two burn-ins of the same change failed on one run in 185 each, once `net::ERR_TIMED_OUT`, once no `DOMContentLoaded` in 45 s, both inside `page.goto` on a page with no external blocking resource. 300 requests from a laptop all answered in < 0.7 s; the 20 runs before showed the same hang on the runners every few runs, hidden there by retries. "Fix the cause; do not add retries" sent people to fix tests that were fine
+- `lib/burn-in.mjs`: the pure verdict. Self-check: ten verdict cases with controls (an assertion next to a lost page, an assertion that mentions `page.goto`, a test timeout, the same test twice, over the budget, ANSI colours); removing the repeat rule or the colour stripping makes it fail. Proven on real Playwright runs: clean, one lost page, the same test twice, two tests over the budget, an assertion, no JSON report, a spec that does not compile
+
 ## v1.6.1 – 2026-12-09
 
 - Git errors "dubious ownership" carry the fix, for every tool (burn-in, QA gate, mutation, triage): set `safe.directory` in the same step, because a step with its own `HOME` reads another `.gitconfig`. Found adopting qavant-tests, where the burn-in step set `HOME: /root` like the test step and no longer saw the trust set earlier
