@@ -8,7 +8,8 @@
 // More than --max touched specs (a shared fixture changed): only the specs that changed themselves
 // are burned in, and the output says so. The rest of the suite already ran once in the same job.
 //
-// A run whose page never arrived (page.goto: net::ERR_* or a navigation timeout) did not judge the test. With a
+// A run whose page never arrived (page.goto: net::ERR_* or a navigation timeout), or whose API request lost its
+// connection before an answer (ECONNRESET, ETIMEDOUT, EPIPE, socket hang up; v1.8.0), did not judge the test. With a
 // JSON report (--report, default results.json, where the project's JSON reporter writes) such runs are reported
 // apart and do not fail the burn-in while they stay within --environment-budget (default 2 % of the runs, at
 // least 1) and no test hits them twice. Any other failure fails it, as before. No report: every failure counts.
@@ -115,7 +116,7 @@ const report = JSON.parse(await readFile(reportFile, 'utf8'))
 const v = judge(report, { budget, root })
 const line = (f) => `  ${f.file}:${f.line} › ${f.title.split(' › ').at(-1)}${f.project ? ` (${f.project})` : ''}: ${f.message.split('\n')[0].replace(/^\w*Error: /, '')}`
 if (v.environment.length) {
-  console.log(`\nburn-in: ${v.environment.length} of ${v.runs} runs never got their page (the navigation failed, the test was not judged):`)
+  console.log(`\nburn-in: ${v.environment.length} of ${v.runs} runs never got an answer (a page or an API response never arrived, the test was not judged):`)
   for (const f of v.environment) console.log(line(f))
 }
 // a red run with a global error, or with nothing failed in the report (a crash, a config error), is never a pass
@@ -125,13 +126,13 @@ if (report.errors?.length || (v.environment.length === 0 && v.other.length === 0
 }
 if (!v.pass) {
   if (v.reason === 'test') console.error(`\n${flaky}`)
-  if (v.reason === 'repeated') console.error(`\n✘ burn-in failed: ${v.repeated.map(([k, n]) => `${k} could not load its page ${n} times`).join('; ')}. That is not the network by chance: check the URL and what the page needs to start.`)
-  if (v.reason === 'budget') console.error(`\n✘ burn-in cannot judge: ${v.environment.length} runs never got their page, more than the budget of ${v.budget} (${budget * 100} % of ${v.runs} runs). The environment is too unstable to say anything about the tests. Find out why the site does not answer (the triage step has the evidence); do not add retries.`)
-  summary(`### Burn-in\n\n${v.reason === 'budget' ? 'Cannot judge: too many runs never got their page.' : 'Failed.'} ${v.environment.length} navigation failure(s), ${v.other.length} other failure(s) in ${v.runs} runs.`)
+  if (v.reason === 'repeated') console.error(`\n✘ burn-in failed: ${v.repeated.map(([k, n]) => `${k} got no answer ${n} times`).join('; ')}. That is not the network by chance: check the URL and what the page needs to start.`)
+  if (v.reason === 'budget') console.error(`\n✘ burn-in cannot judge: ${v.environment.length} runs never got an answer, more than the budget of ${v.budget} (${budget * 100} % of ${v.runs} runs). The environment is too unstable to say anything about the tests. Find out why the site does not answer (the triage step has the evidence); do not add retries.`)
+  summary(`### Burn-in\n\n${v.reason === 'budget' ? 'Cannot judge: too many runs never got an answer.' : 'Failed.'} ${v.environment.length} navigation failure(s), ${v.other.length} other failure(s) in ${v.runs} runs.`)
   process.exit(1)
 }
 const passed = v.runs - v.environment.length
-console.log(`\n✔ burn-in passed: ${passed} of ${v.runs} runs passed and the other ${v.environment.length} never reached the test (budget ${v.budget}). Every run that got its page passed. The environment failures stay visible in the job summary.`)
-if (process.env.GITHUB_ACTIONS) for (const f of v.environment) console.log(`::warning file=${f.file},line=${f.line}::burn-in: the page never arrived (${f.message.split('\n')[0].replace(/^\w*Error: /, '')}); this run did not judge the test`)
-summary(`### Burn-in\n\n✔ ${passed} of ${v.runs} runs passed. ${v.environment.length} run(s) never got their page (not counted against the tests, budget ${v.budget}):\n\n${v.environment.map((f) => `- \`${f.file}:${f.line}\` ${f.title}${f.project ? ` (${f.project})` : ''}: \`${f.message.split('\n')[0].replace(/^\w*Error: /, '')}\``).join('\n')}\n`)
+console.log(`\n✔ burn-in passed: ${passed} of ${v.runs} runs passed and the other ${v.environment.length} never reached the test (budget ${v.budget}). Every run that got its answers passed. The environment failures stay visible in the job summary.`)
+if (process.env.GITHUB_ACTIONS) for (const f of v.environment) console.log(`::warning file=${f.file},line=${f.line}::burn-in: no answer arrived (${f.message.split('\n')[0].replace(/^\w*Error: /, '')}); this run did not judge the test`)
+summary(`### Burn-in\n\n✔ ${passed} of ${v.runs} runs passed. ${v.environment.length} run(s) never got an answer (not counted against the tests, budget ${v.budget}):\n\n${v.environment.map((f) => `- \`${f.file}:${f.line}\` ${f.title}${f.project ? ` (${f.project})` : ''}: \`${f.message.split('\n')[0].replace(/^\w*Error: /, '')}\``).join('\n')}\n`)
 process.exit(0)

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.8.0 – 2026-12-10
+
+- Burn-in: an API request whose connection broke before an answer (`apiRequestContext.*: ECONNRESET | ETIMEDOUT | EPIPE | socket hang up`) counts like a page that never arrived: reported apart, within the same budget, never twice for the same test. `ECONNREFUSED` and `ENOTFOUND` are not counted (a wrong host or port fails every run), and no HTTP status is (a 500 is an answer)
+- Why: in qavant-pay #105 three burn-ins of one change failed 4 times in all, every time on a reset connection from the runner to Netlify (three `read ECONNRESET`, one JS bundle cut off mid-transfer, seen in the trace); 439 of 440 runs green. The rule of v1.7.0 knew only `page.goto`
+- Not yet covered (next): a page that "arrives" with a reset sub-resource (the JS bundle) passes `page.goto` and fails later on an assertion; telling that apart needs the test fixture to record failed same-origin requests
+- Self-check: six new verdict cases with controls (refused, unknown host, an assertion mentioning ECONNRESET, the same test twice); dropping the rule makes them fail. Real Playwright: a reset passes within the budget, a refusal fails
+
 ## v1.7.0 – 2026-12-09
 
 - Burn-in: a run whose page never arrived (`page.goto` with `net::ERR_*` or a navigation timeout) is reported apart and does not count as a flaky test, while such runs stay within `--environment-budget` (default 2 % of the runs, at least one) and no test hits them twice. Any other failure fails the burn-in as before; above the budget it says it **cannot judge** and points at the environment; a red run with nothing failed in the report (a syntax error, a crash) never passes. The verdict reads this run's JSON report (`--report`, default `results.json`); without a fresh one every failure counts, so a project that does not opt in behaves as before. Warnings and a job-summary section list every lost page

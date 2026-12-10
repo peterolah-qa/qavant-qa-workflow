@@ -236,7 +236,7 @@ check('verdict INVALID: the named test did not run with the fault in (L-006)', v
 check('verdict BASELINE: red even without the fault', verdict(red, red).verdict === 'BASELINE')
 check('verdict BASELINE: the title matches no test', verdict([], red).verdict === 'BASELINE')
 
-console.log('— burn-in verdict (v1.7.0): a page that never arrived is not a flaky test; the real runs are proven in the project)')
+console.log('— burn-in verdict (v1.7.0, v1.8.0): a page or an API answer that never arrived is not a flaky test; the real runs are proven in the project)')
 const { judge } = await import('../lib/burn-in.mjs')
 const bi = (fails, passes = 0) => ({ stats: { expected: passes, unexpected: fails.length, flaky: 0 }, config: { rootDir: '/r/tests' }, errors: [], suites: [{ title: 'x.spec.ts', specs: fails.map(([title, message], i) => ({ title, file: 'x.spec.ts', line: 10 + (title === 'same' ? 0 : i), tests: [{ projectName: 'chromium', status: 'unexpected', results: [{ status: 'failed', error: { message }, stdout: [], stderr: [], attachments: [] }] }] })) }] })
 const GONE = 'Error: page.goto: net::ERR_TIMED_OUT at https://qavant.dev/', SLOW = 'TimeoutError: page.goto: Timeout 45000ms exceeded.'
@@ -250,6 +250,14 @@ check('rejected: the same test failing to load twice (a wrong URL, not chance)',
 check('rejected: more pages lost than the budget (2 % of 10 runs → 1)', judge(bi([['a', GONE], ['b', SLOW]], 8)).reason === 'budget')
 check('4 lost of 185 with the default budget (3) → cannot judge', judge(bi([['a', GONE], ['b', GONE], ['c', GONE], ['d', GONE]], 181)).reason === 'budget')
 check('a budget of 0 still allows one lost page, never zero', judge(bi([['a', GONE]], 184), { budget: 0 }).pass === true)
+// v1.8.0: an API answer that never arrived is the same thing one layer down; configuration errors are not
+const RESET = 'Error: apiRequestContext.post: read ECONNRESET', HANGUP = 'Error: apiRequestContext.get: socket hang up'
+check('v1.8.0: an API request whose connection was reset counts as no answer', judge(bi([['a', RESET]], 439)).pass === true)
+check('v1.8.0: socket hang up and ETIMEDOUT too', judge(bi([['a', HANGUP], ['b', 'Error: apiRequestContext.fetch: ETIMEDOUT']], 438)).environment.length === 2)
+check('rejected: ECONNREFUSED is a wrong host or port, not chance', judge(bi([['a', 'Error: apiRequestContext.post: connect ECONNREFUSED 127.0.0.1:443']], 439)).reason === 'test')
+check('rejected: ENOTFOUND is a wrong host name', judge(bi([['a', 'Error: apiRequestContext.get: getaddrinfo ENOTFOUND qavant.dve']], 439)).reason === 'test')
+check('rejected: an assertion that mentions ECONNRESET is still an assertion', judge(bi([['a', 'Error: expect(received).toBe(expected) // ECONNRESET in the body']], 439)).reason === 'test')
+check('rejected: the same test without an answer twice is not chance', judge(bi([['same', RESET], ['same', RESET]], 438)).reason === 'repeated')
 
 console.log('— QA gate: faults files')
 g('checkout', '-q', 'main')

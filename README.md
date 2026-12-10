@@ -97,7 +97,7 @@ jobs:
 
 It picks the specs that changed and the specs that import a changed page object, fixture or mock, and runs them 5 times with no retries. It needs no npm install.
 
-A run whose page never arrived (`page.goto` with `net::ERR_*` or a navigation timeout) did not judge the test. When the project's JSON reporter writes a report (`--report`, default `results.json`), such runs are listed apart, as a warning and in the job summary, and do not fail the burn-in while they stay within `--environment-budget` (default 2 % of the runs, at least one) and no test hits them twice. Any other failure fails it, as before; above the budget the burn-in says it cannot judge. Without a fresh JSON report every failure counts. Found in qavant-tests, where one load in about 185 from the runners never got an answer while a laptop got 300 of 300.
+A run whose page never arrived (`page.goto` with `net::ERR_*` or a navigation timeout), or whose API request lost its connection before an answer (`ECONNRESET`, `ETIMEDOUT`, `EPIPE`, `socket hang up`; v1.8.0), did not judge the test. A refused connection or an unknown host is not counted: that is a wrong address, and it fails every run. When the project's JSON reporter writes a report (`--report`, default `results.json`), such runs are listed apart, as a warning and in the job summary, and do not fail the burn-in while they stay within `--environment-budget` (default 2 % of the runs, at least one) and no test hits them twice. Any other failure fails it, as before; above the budget the burn-in says it cannot judge. Without a fresh JSON report every failure counts. Found in qavant-tests, where one load in about 185 from the runners never got an answer while a laptop got 300 of 300.
 
 ### No test without a seen failure (W4)
 
